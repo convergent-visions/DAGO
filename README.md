@@ -4,7 +4,9 @@ DAGO is an interactive application for exploring directed acyclic graphs with a 
 
 You can search term metadata, inspect individual terms, mark favorites, add comments, and adjust the graph layout. Graphs can be saved to the application's database or exported for later use.
 
-[View the application demonstration](docs/gifs/demo.gif).
+## Demo
+
+![DAGO application demonstration](docs/gifs/demo.gif)
 
 ## Start exploring
 
