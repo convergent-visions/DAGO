@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { X, Orbit, LayoutTemplate, Info, Check } from "lucide-react";
 import type { LayoutType, LayoutOverrides } from "../../graph/api/graphs";
+import { useEscapeKey } from "../../hooks/useEscapeKey";
 
 const DEFAULT_CATEGORY_OPTIONS = [
   { key: "cellular_component", label: "Cellular Component" },
@@ -46,6 +47,8 @@ const LayoutCategoryModal: React.FC<LayoutCategoryModalProps> = ({
   const [layoutType, setLayoutType] = useState<LayoutType>("hierarchical");
   const [overrides, setOverrides] = useState<LayoutOverrides>({});
   const [category, setCategory] = useState<string | null>(null);
+
+  useEscapeKey(open, onCancel);
 
   const categoryOptions =
     categories && categories.length > 0

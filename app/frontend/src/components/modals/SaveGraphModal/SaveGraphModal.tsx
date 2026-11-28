@@ -5,6 +5,7 @@ import { X, Save } from "lucide-react";
 import type { SaveGraphModalProps } from "./types";
 import GroupsPanel from "./GroupsPanel";
 import SaveFormPanel from "./SaveFormPanel";
+import { useEscapeKey } from "../../../hooks/useEscapeKey";
 
 const SaveGraphModal: React.FC<SaveGraphModalProps> = ({
   open,
@@ -23,6 +24,8 @@ const SaveGraphModal: React.FC<SaveGraphModalProps> = ({
 
   const [groupSearch, setGroupSearch] = useState("");
   const [selectedGroup, setSelectedGroup] = useState<string | null>(null);
+
+  useEscapeKey(open && !loading, onClose);
 
   useEffect(() => {
     if (!open) {

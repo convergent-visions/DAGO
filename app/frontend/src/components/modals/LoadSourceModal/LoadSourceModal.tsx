@@ -7,6 +7,7 @@ import Tabs, { type LoadTab } from "./Tabs";
 import FileTab from "./FileTab";
 import HashTab from "./HashTab";
 import DbTab from "./DbTab";
+import { useEscapeKey } from "../../../hooks/useEscapeKey";
 
 const LoadSourceModal: React.FC<LoadSourceModalProps> = ({
   open,
@@ -21,6 +22,9 @@ const LoadSourceModal: React.FC<LoadSourceModalProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<LoadTab>("file");
   const [hash, setHash] = useState("");
+
+  // Not while loading, the request would have nowhere to report back to.
+  useEscapeKey(open && !loading, onClose);
 
   useEffect(() => {
     if (!open) {

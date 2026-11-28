@@ -1,6 +1,7 @@
 import React from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { X, Database, Clock, Hash } from "lucide-react";
+import { useEscapeKey } from "../../hooks/useEscapeKey";
 
 interface GraphListModalProps {
   list: {
@@ -18,6 +19,9 @@ const GraphListModal: React.FC<GraphListModalProps> = ({
   onSelect,
   onClose,
 }) => {
+  // Mounted only while open, so Escape is always live.
+  useEscapeKey(true, onClose);
+
   const formatDate = (iso?: string) => {
     if (!iso) return "Unknown date";
     const d = new Date(iso);

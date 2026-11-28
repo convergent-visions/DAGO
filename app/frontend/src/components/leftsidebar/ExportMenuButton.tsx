@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Download, FileCode } from "lucide-react";
+import { useEscapeKey } from "../../hooks/useEscapeKey";
 
 interface ExportMenuButtonProps {
   expanded: boolean;
@@ -35,6 +36,8 @@ const ExportMenuButton: React.FC<ExportMenuButtonProps> = ({
     setOpen((v) => !v);
   };
 
+  useEscapeKey(open, () => setOpen(false));
+
   useEffect(() => {
     if (!open) return;
 
@@ -44,16 +47,9 @@ const ExportMenuButton: React.FC<ExportMenuButtonProps> = ({
       if (menuRef.current?.contains(target)) return;
       setOpen(false);
     };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
 
     document.addEventListener("mousedown", onDocMouseDown);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", onDocMouseDown);
-      document.removeEventListener("keydown", onKeyDown);
-    };
+    return () => document.removeEventListener("mousedown", onDocMouseDown);
   }, [open]);
 
   return (
