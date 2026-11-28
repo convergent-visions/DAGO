@@ -218,7 +218,12 @@ export function useGraphLoader(params: {
   }, []);
 
   // auto-load by ?g=
+  const autoLoadStartedRef = React.useRef(false);
   React.useEffect(() => {
+    // Once per page load, a remount must not open a second backend session.
+    if (autoLoadStartedRef.current) return;
+    autoLoadStartedRef.current = true;
+
     const params = new URLSearchParams(window.location.search);
     const byQuery = params.get("g");
     const byHash = window.location.hash ? window.location.hash.slice(1) : null;
