@@ -1,8 +1,8 @@
 {
-  "name": "evldag",
+  "name": "dago",
   "private": true,
   "version": "0.0.0",
-  "description": "frontend for evldag",
+  "description": "DAGO — frontend for the directed acyclic graph visualizer",
   "type": "module",
   "scripts": {
     "dev": "vite",
