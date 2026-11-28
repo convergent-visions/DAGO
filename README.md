@@ -69,6 +69,24 @@ For a server deployment, copy `.env.example` to `.env`, configure the deployment
 docker compose -f docker-compose.prod.yml --env-file .env up -d --build
 ```
 
+## Licenses and attribution
+
+The DAGO logo and favicon were drawn for this project, so they carry no
+third-party terms.
+
+Everything DAGO bundles is permissively licensed, mostly MIT and ISC. Both
+licenses ask that their notice travels with the code, and a hosted build serves
+that code to every visitor, so the notices are served too: the production build
+writes every dependency's license text to `THIRD-PARTY-LICENSES.txt` beside the
+app. On a local run that is
+[localhost:30306/THIRD-PARTY-LICENSES.txt](http://localhost:30306/THIRD-PARTY-LICENSES.txt).
+
+Regenerate it without a full build:
+
+```bash
+cd app/frontend && npm run licenses
+```
+
 ## Feedback and contributors
 
 Report bugs, unclear behavior, or suggestions through [GitHub Issues](https://github.com/convergent-visions/DAGO/issues).

@@ -6,10 +6,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "build": "tsc && node scripts/generate-license-notices.mjs && vite build",
     "preview": "vite preview",
     "lint": "eslint src",
-    "lint:strict": "eslint src --max-warnings 0"
+    "lint:strict": "eslint src --max-warnings 0",
+    "licenses": "node scripts/generate-license-notices.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",
