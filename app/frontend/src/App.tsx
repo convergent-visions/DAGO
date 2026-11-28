@@ -10,7 +10,7 @@ const AppKeepAliveComponent = () => {
 };
 
 const App: React.FC = () => {
-  const [currentGraphUUID, setCurrentGraphUUID] = useState<string | null>("");
+  const [currentGraphUUID, setCurrentGraphUUID] = useState<string | null>(null);
 
   return (
     <AppContext.Provider value={{ currentGraphUUID, setCurrentGraphUUID }}>
