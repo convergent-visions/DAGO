@@ -373,14 +373,13 @@ export default function MainApp() {
     try {
       const baseBody = await loader.handleSaveToDb(groupName ?? undefined, password ?? undefined);
 
-      const body = {
+      await loader.saveGraph({
         ...baseBody,
         canvas_positions: Array.from(pointPositions),
         links: Array.from(links),
-      } as any;
-
-      await loader.saveGraph(body);
-    } finally {
+      });
+    } catch {
+      // The modal already shows loader.saveModalError, no need to rethrow.
     }
   };
 
