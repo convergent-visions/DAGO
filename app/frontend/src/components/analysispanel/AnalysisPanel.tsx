@@ -1,5 +1,5 @@
 import React from "react";
-import { XMarkIcon, ChevronDownIcon, ChevronUpIcon } from "@heroicons/react/24/solid";
+import { X, ChevronDown, ChevronUp } from "lucide-react";
 import { motion, useDragControls, type PanInfo } from "framer-motion";
 
 import type { AnalysisPanelProps } from "./types";
@@ -188,9 +188,9 @@ const AnalysisPanel: React.FC<AnalysisPanelProps> = ({
               title={collapsed ? "Expand" : "Minimize"}
             >
               {collapsed ? (
-                <ChevronUpIcon className="w-4 h-4" />
+                <ChevronUp className="w-4 h-4" />
               ) : (
-                <ChevronDownIcon className="w-4 h-4" />
+                <ChevronDown className="w-4 h-4" />
               )}
             </button>
 
@@ -212,7 +212,7 @@ const AnalysisPanel: React.FC<AnalysisPanelProps> = ({
               "
               aria-label="Close analysis panel"
             >
-              <XMarkIcon className="w-4 h-4" />
+              <X className="w-4 h-4" />
             </button>
           </div>
         </header>
