@@ -72,7 +72,7 @@ services:
       test:
         [
           "CMD-SHELL",
-          "python -c \"import socket; s=socket.create_connection(('127.0.0.1', 30301), 5); s.close()\"",
+          "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:30301/health', timeout=4)\"",
         ]
       interval: 15s
       timeout: 5s

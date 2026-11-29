@@ -6,7 +6,7 @@ from dotenv import load_dotenv
 from flask import Flask
 from flask_cors import CORS
 from graph_data_storage import GraphDataStorage, SessionProtectionMiddleware
-from routes import analysis_bp, export_bp, graph_bp, groups_bp, search_bp
+from routes import analysis_bp, export_bp, graph_bp, groups_bp, health_bp, search_bp
 
 load_dotenv()
 
@@ -36,6 +36,7 @@ def create_app() -> Flask:
     app.config["MAX_CONTENT_LENGTH"] = MAX_CONTENT_LENGTH_MB * 1024 * 1024
 
     app.register_blueprint(graph_bp)
+    app.register_blueprint(health_bp)
     app.register_blueprint(search_bp)
     app.register_blueprint(groups_bp)
     app.register_blueprint(analysis_bp)

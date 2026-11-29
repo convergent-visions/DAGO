@@ -29,12 +29,31 @@ class MongoDatabaseManager:
     GRAPH_DATA_COLLECTION = "graph_data"
     GRAPH_GROUPS_COLLECTION = "graph_groups"
 
+    CONNECT_TIMEOUT_MS = 3000
+    SERVER_SELECTION_TIMEOUT_MS = 3000
+    # Generous on purpose: a single graph document can be a few megabytes.
+    SOCKET_TIMEOUT_MS = 60000
+
     def __init__(
         self, db_uri: str, db_name: str, logger: Optional[logging.Logger] = None
     ):
-        self.client_handle = pymongo.MongoClient(db_uri)
+        self.client_handle = pymongo.MongoClient(
+            db_uri,
+            connectTimeoutMS=self.CONNECT_TIMEOUT_MS,
+            serverSelectionTimeoutMS=self.SERVER_SELECTION_TIMEOUT_MS,
+            socketTimeoutMS=self.SOCKET_TIMEOUT_MS,
+            retryWrites=True,
+        )
         self.db = self.client_handle[db_name]
         self.logger = logger or logging.getLogger(__name__)
+
+    def ping(self) -> bool:
+        try:
+            self.db.command("ping")
+            return True
+        except pymongo.errors.PyMongoError as e:
+            self.logger.warning(f"Database ping failed: {e}")
+            return False
 
     def check_if_contains_graph_with_hash(self, graph_id: Union[ObjectId, str]) -> bool:
         return self.fetch_data(graph_id) is not None
