@@ -1,5 +1,6 @@
 import datetime
 import hashlib
+import hmac
 import logging
 from typing import Any, Dict, List, Optional, Tuple, Union
 
@@ -7,6 +8,7 @@ import numpy as np
 import pymongo
 from bson.objectid import ObjectId
 from utils import VertexMetadataT
+from werkzeug.security import check_password_hash, generate_password_hash
 
 """
 Database stores graph data in following format:
@@ -252,12 +254,11 @@ class MongoDatabaseManager:
         """
         Returns False if a group of that name already exists.
         """
-        password_hash = hashlib.sha256(password.encode()).hexdigest()
         try:
             self.db[self.GRAPH_GROUPS_COLLECTION].insert_one(
                 {
                     "group_name": group_name,
-                    "password_hash": password_hash,
+                    "password_hash": generate_password_hash(password),
                     "created_at": datetime.datetime.utcnow(),
                 }
             )
@@ -280,8 +281,31 @@ class MongoDatabaseManager:
         group = self.get_group(name)
         if group is None:
             return False
-        pwd_hash = hashlib.sha256(password_plain.encode("utf-8")).hexdigest()
-        return group.get("password_hash") == pwd_hash
+
+        stored_hash = group.get("password_hash", "")
+
+        if self._is_legacy_hash(stored_hash):
+            legacy_hash = hashlib.sha256(password_plain.encode("utf-8")).hexdigest()
+            if not hmac.compare_digest(stored_hash, legacy_hash):
+                return False
+
+            self._rehash_group_password(name, password_plain)
+            return True
+
+        return check_password_hash(stored_hash, password_plain)
+
+    @staticmethod
+    def _is_legacy_hash(stored_hash: str) -> bool:
+        # Groups created before this change hold a bare sha256 digest, while
+        # werkzeug hashes carry the method name and the salt in the string.
+        return len(stored_hash) == 64 and ":" not in stored_hash
+
+    def _rehash_group_password(self, group_name: str, password_plain: str) -> None:
+        self.logger.info(f"Upgrading password hash for group {group_name}")
+        self.db[self.GRAPH_GROUPS_COLLECTION].update_one(
+            {"group_name": group_name},
+            {"$set": {"password_hash": generate_password_hash(password_plain)}},
+        )
 
     def add_graph_to_group(
         self, graph_id: Union[ObjectId, str], group_name: str
