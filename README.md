@@ -71,9 +71,6 @@ docker compose -f docker-compose.prod.yml --env-file .env up -d --build
 
 ## Licenses and attribution
 
-The DAGO logo and favicon were drawn for this project, so they carry no
-third-party terms.
-
 Everything DAGO bundles is permissively licensed, mostly MIT and ISC. Both
 licenses ask that their notice travels with the code, and a hosted build serves
 that code to every visitor, so the notices are served too: the production build
