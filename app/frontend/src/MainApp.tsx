@@ -681,6 +681,14 @@ export default function MainApp() {
             toast.showError(e instanceof Error ? e.message : "Failed to load graph");
           }
         }}
+        onDelete={async (id) => {
+          try {
+            await loader.handleDeleteGraphFromDb(id);
+            toast.showInfo("Graph deleted from the database");
+          } catch (e) {
+            toast.showError(e instanceof Error ? e.message : "Failed to delete graph");
+          }
+        }}
         onClose={() => loader.setGraphListOpen(false)}
         />
       )}

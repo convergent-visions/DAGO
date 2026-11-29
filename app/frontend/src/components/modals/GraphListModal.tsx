@@ -1,6 +1,6 @@
 import React from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { X, Database, Clock, Hash } from "lucide-react";
+import { X, Database, Clock, Hash, Trash2 } from "lucide-react";
 
 interface GraphListModalProps {
   list: {
@@ -10,14 +10,45 @@ interface GraphListModalProps {
     last_entry_update?: string;
   }[];
   onSelect: (id: string) => void;
+  onDelete?: (id: string) => Promise<void>;
   onClose: () => void;
 }
+
+const CONFIRM_TIMEOUT_MS = 4000;
 
 const GraphListModal: React.FC<GraphListModalProps> = ({
   list,
   onSelect,
+  onDelete,
   onClose,
 }) => {
+  const [pendingDeleteId, setPendingDeleteId] = React.useState<string | null>(null);
+  const [deletingId, setDeletingId] = React.useState<string | null>(null);
+
+  // Deleting is final, so the first click only arms the button.
+  React.useEffect(() => {
+    if (!pendingDeleteId) return;
+    const timer = setTimeout(() => setPendingDeleteId(null), CONFIRM_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [pendingDeleteId]);
+
+  const handleDeleteClick = async (id: string) => {
+    if (!onDelete) return;
+
+    if (pendingDeleteId !== id) {
+      setPendingDeleteId(id);
+      return;
+    }
+
+    setPendingDeleteId(null);
+    setDeletingId(id);
+    try {
+      await onDelete(id);
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
   const formatDate = (iso?: string) => {
     if (!iso) return "Unknown date";
     const d = new Date(iso);
@@ -115,49 +146,82 @@ const GraphListModal: React.FC<GraphListModalProps> = ({
             )}
 
             {list.map((g) => (
-              <button
-                key={g.id}
-                onClick={() => onSelect(g.id)}
-                className="
-                  w-full text-left rounded-lg
-                  border border-transparent
-                  px-3 py-2.5
-                  transition
-                  flex flex-col gap-1
+              <div key={g.id} className="flex items-stretch gap-1.5">
+                <button
+                  onClick={() => onSelect(g.id)}
+                  disabled={deletingId === g.id}
+                  className="
+                    flex-1 min-w-0 text-left rounded-lg
+                    border border-transparent
+                    px-3 py-2.5
+                    transition
+                    flex flex-col gap-1
+                    disabled:opacity-50
 
-                  bg-white hover:bg-black/3
-                  hover:border-blue-600/30
+                    bg-white hover:bg-black/3
+                    hover:border-blue-600/30
 
-                  dark:bg-zinc-900/60 dark:hover:bg-zinc-800/80
-                  dark:hover:border-blue-500/40
-                "
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="font-medium text-[13px] truncate text-gray-900 dark:text-gray-100">
-                    {g.name || "(no name)"}
+                    dark:bg-zinc-900/60 dark:hover:bg-zinc-800/80
+                    dark:hover:border-blue-500/40
+                  "
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="font-medium text-[13px] truncate text-gray-900 dark:text-gray-100">
+                      {g.name || "(no name)"}
+                    </div>
+
+                    {typeof g.num_of_vertices === "number" && (
+                      <div className="text-[11px] whitespace-nowrap text-gray-600 dark:text-gray-400">
+                        {g.num_of_vertices} nodes
+                      </div>
+                    )}
                   </div>
 
-                  {typeof g.num_of_vertices === "number" && (
-                    <div className="text-[11px] whitespace-nowrap text-gray-600 dark:text-gray-400">
-                      {g.num_of_vertices} nodes
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] text-gray-600 dark:text-gray-400">
+                    <div className="inline-flex items-center gap-1">
+                      <Hash size={11} />
+                      <span className="font-mono break-all">{g.id}</span>
+                    </div>
+                  </div>
+
+                  {g.last_entry_update && (
+                    <div className="flex items-center gap-1.5 text-[10px] text-gray-500 mt-0.5 dark:text-gray-500">
+                      <Clock size={11} />
+                      <span>{formatDate(g.last_entry_update)}</span>
                     </div>
                   )}
-                </div>
+                </button>
 
-                <div className="flex flex-wrap items-center gap-2 text-[11px] text-gray-600 dark:text-gray-400">
-                  <div className="inline-flex items-center gap-1">
-                    <Hash size={11} />
-                    <span className="font-mono break-all">{g.id}</span>
-                  </div>
-                </div>
-
-                {g.last_entry_update && (
-                  <div className="flex items-center gap-1.5 text-[10px] text-gray-500 mt-0.5 dark:text-gray-500">
-                    <Clock size={11} />
-                    <span>{formatDate(g.last_entry_update)}</span>
-                  </div>
+                {onDelete && (
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteClick(g.id)}
+                    disabled={deletingId === g.id}
+                    className={`
+                      shrink-0 rounded-lg border px-2.5
+                      text-[11px] font-medium transition
+                      disabled:opacity-50
+                      ${
+                        pendingDeleteId === g.id
+                          ? "border-red-600/40 bg-red-600/15 text-red-700 dark:text-red-300"
+                          : "border-black/10 bg-black/3 text-gray-500 hover:bg-red-600/10 hover:text-red-600 dark:border-white/10 dark:bg-white/5 dark:text-gray-400 dark:hover:text-red-400"
+                      }
+                    `}
+                    aria-label={
+                      pendingDeleteId === g.id
+                        ? `Confirm deleting ${g.name || g.id}`
+                        : `Delete ${g.name || g.id}`
+                    }
+                    title={
+                      pendingDeleteId === g.id
+                        ? "Click again to delete"
+                        : "Delete from database"
+                    }
+                  >
+                    {pendingDeleteId === g.id ? "Sure?" : <Trash2 size={14} />}
+                  </button>
                 )}
-              </button>
+              </div>
             ))}
           </div>
 
