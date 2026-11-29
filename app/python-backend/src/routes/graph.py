@@ -308,7 +308,12 @@ def save_graph_to_db(graph_uuid: str):
     group_name = data.get("group_name", None)
     group_password = data.get("group_password", None)
 
-    if group_name is not None and group_password is not None:
+    # The group is what guards loading and deleting a graph, so it only gets
+    # written when the caller proved it knows the group password.
+    if group_name is not None and group_password is None:
+        return jsonify({"error": "Group password is required"}), 400
+
+    if group_name is not None:
         if not db_manager.authorize_group(group_name, group_password):
             return jsonify({"error": "Invalid group password"}), 403
 
