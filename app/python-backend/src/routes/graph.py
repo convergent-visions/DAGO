@@ -358,12 +358,18 @@ def save_graph_to_db(graph_uuid: str):
             layout=layout,
             vertices_metadata=vertices_metadata,
             additional_config=additional_config,
+            permanent=group_name is not None,
         )
 
     if group_name is not None:
         db_manager.add_graph_to_group(saved_hash, group_name)
 
-    return jsonify({"hash": saved_hash}), 200
+    # Only graphs outside a group expire, and only when retention is turned on.
+    expires_in_days = None
+    if group_name is None and db_manager.temporary_graph_ttl_days:
+        expires_in_days = db_manager.temporary_graph_ttl_days
+
+    return jsonify({"hash": saved_hash, "expires_in_days": expires_in_days}), 200
 
 
 @graph_bp.route("/load_graph/<string:graph_hash>", methods=["GET"])

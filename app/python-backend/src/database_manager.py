@@ -31,13 +31,22 @@ class MongoDatabaseManager:
     GRAPH_DATA_COLLECTION = "graph_data"
     GRAPH_GROUPS_COLLECTION = "graph_groups"
 
+    RETENTION_TEMPORARY = "temporary"
+    RETENTION_PERMANENT = "permanent"
+    TTL_INDEX_NAME = "temporary_graph_ttl"
+    INDEX_OPTIONS_CONFLICT = 85
+
     CONNECT_TIMEOUT_MS = 3000
     SERVER_SELECTION_TIMEOUT_MS = 3000
     # Generous on purpose: a single graph document can be a few megabytes.
     SOCKET_TIMEOUT_MS = 60000
 
     def __init__(
-        self, db_uri: str, db_name: str, logger: Optional[logging.Logger] = None
+        self,
+        db_uri: str,
+        db_name: str,
+        logger: Optional[logging.Logger] = None,
+        temporary_graph_ttl_days: int = 0,
     ):
         self.client_handle = pymongo.MongoClient(
             db_uri,
@@ -48,6 +57,7 @@ class MongoDatabaseManager:
         )
         self.db = self.client_handle[db_name]
         self.logger = logger or logging.getLogger(__name__)
+        self.temporary_graph_ttl_days = max(temporary_graph_ttl_days, 0)
 
     def ping(self) -> bool:
         try:
@@ -76,8 +86,47 @@ class MongoDatabaseManager:
                 name="group_name_unique",
                 unique=True,
             )
+            self._ensure_temporary_graph_ttl()
         except pymongo.errors.PyMongoError as e:
             self.logger.error(f"Could not create indexes: {e}")
+
+    def _ensure_temporary_graph_ttl(self) -> None:
+        """
+        Graphs saved without a group are only reachable by their link, so they
+        expire. The index only covers documents marked as temporary, which keeps
+        grouped graphs and anything saved before this existed out of its reach.
+        """
+        collection = self.db[self.GRAPH_DATA_COLLECTION]
+
+        if not self.temporary_graph_ttl_days:
+            if self.TTL_INDEX_NAME in collection.index_information():
+                self.logger.info("Retention is off, dropping the expiry index")
+                collection.drop_index(self.TTL_INDEX_NAME)
+            return
+
+        ttl_seconds = self.temporary_graph_ttl_days * 24 * 60 * 60
+        try:
+            collection.create_index(
+                [("last_entry_update", pymongo.ASCENDING)],
+                name=self.TTL_INDEX_NAME,
+                expireAfterSeconds=ttl_seconds,
+                partialFilterExpression={"retention": self.RETENTION_TEMPORARY},
+            )
+        except pymongo.errors.OperationFailure as e:
+            if e.code != self.INDEX_OPTIONS_CONFLICT:
+                raise
+
+            # Mongo will not recreate a ttl index with a different lifetime, the
+            # value has to be changed in place.
+            self.logger.info(f"Changing graph expiry to {ttl_seconds}s")
+            self.db.command(
+                "collMod",
+                self.GRAPH_DATA_COLLECTION,
+                index={
+                    "name": self.TTL_INDEX_NAME,
+                    "expireAfterSeconds": ttl_seconds,
+                },
+            )
 
     def fetch_data(self, graph_id: Union[ObjectId, str]) -> Optional[Dict[str, Any]]:
         object_id = self._to_object_id(graph_id)
@@ -93,6 +142,7 @@ class MongoDatabaseManager:
         layout: List[Tuple[int, int]],
         vertices_metadata: VertexMetadataT,
         additional_config: Optional[Dict[str, Any]] = None,
+        permanent: bool = False,
     ) -> str:
         n = len(E_adj_list)
         self.logger.info(f"Inserting new graph with name: {name}, num_of_vertices: {n}")
@@ -101,6 +151,9 @@ class MongoDatabaseManager:
                 "name": name,
                 "num_of_vertices": n,
                 "last_entry_update": datetime.datetime.utcnow(),
+                "retention": (
+                    self.RETENTION_PERMANENT if permanent else self.RETENTION_TEMPORARY
+                ),
                 "vertices": [
                     (
                         {
@@ -338,7 +391,13 @@ class MongoDatabaseManager:
             return False
 
         result = self.db[self.GRAPH_DATA_COLLECTION].update_one(
-            {"_id": object_id}, {"$set": {"group": group_name}}
+            {"_id": object_id},
+            {
+                "$set": {
+                    "group": group_name,
+                    "retention": self.RETENTION_PERMANENT,
+                }
+            },
         )
         return result.matched_count == 1
 

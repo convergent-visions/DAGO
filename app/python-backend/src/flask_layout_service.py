@@ -17,6 +17,8 @@ MONGO_DB_NAME = os.getenv("MONGO_DB_NAME", "inz")
 LAYOUT_SERVICE_IP_ADDRESS = os.getenv("LAYOUT_SERVICE_IP_ADDRESS", "cpp-backend")
 LAYOUT_SERVICE_PORT = int(os.getenv("LAYOUT_SERVICE_PORT", "30311"))
 MAX_CONTENT_LENGTH_MB = int(os.getenv("MAX_CONTENT_LENGTH_MB", "100"))
+# Graphs saved without a group are dropped after this many days, 0 keeps them.
+UNGROUPED_GRAPH_TTL_DAYS = int(os.getenv("UNGROUPED_GRAPH_TTL_DAYS", "30"))
 
 
 def create_app() -> Flask:
@@ -29,7 +31,10 @@ def create_app() -> Flask:
     app.config["LOGGER"] = logger
     app.config["GRAPH_STORAGE"] = GraphDataStorage(logger=logger)
     app.config["DB_MANAGER"] = MongoDatabaseManager(
-        MONGODB_URI, MONGO_DB_NAME, logger=logger
+        MONGODB_URI,
+        MONGO_DB_NAME,
+        logger=logger,
+        temporary_graph_ttl_days=UNGROUPED_GRAPH_TTL_DAYS,
     )
     app.config["DB_MANAGER"].ensure_indexes()
     app.config["LAYOUT_SERVICE_IP_ADDRESS"] = LAYOUT_SERVICE_IP_ADDRESS
