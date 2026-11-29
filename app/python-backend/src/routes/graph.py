@@ -649,10 +649,16 @@ def update_graph_config(graph_hash: str):
     if not new_vals:
         return jsonify({"error": "No allowed fields in payload"}), 400
 
+    if not db_manager.is_valid_graph_id(graph_hash):
+        return jsonify({"error": "Invalid graph hash"}), 400
+
     try:
-        db_manager.update_existing_entry(graph_hash, new_vals)
+        updated = db_manager.update_existing_entry(graph_hash, new_vals)
     except Exception as e:
         logger.exception("Failed to update graph config")
         return jsonify({"error": str(e)}), 500
+
+    if not updated:
+        return jsonify({"error": "No graph with such hash kept in the database"}), 404
 
     return jsonify({"status": "ok"}), 200

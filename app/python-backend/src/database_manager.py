@@ -82,15 +82,12 @@ class MongoDatabaseManager:
     def check_if_contains_graph_with_hash(self, graph_id: Union[ObjectId, str]) -> bool:
         return self.fetch_data(graph_id) is not None
 
-    def fetch_data(self, graph_id: Union[ObjectId, str]) -> Dict[str, Any]:
-        if isinstance(graph_id, str):
-            graph_id = self._convert_to_object_id(graph_id)
+    def fetch_data(self, graph_id: Union[ObjectId, str]) -> Optional[Dict[str, Any]]:
+        object_id = self._to_object_id(graph_id)
+        if object_id is None:
+            return None
 
-        sought_graph_data = self.db[self.GRAPH_DATA_COLLECTION].find_one(
-            {"_id": graph_id}
-        )
-
-        return sought_graph_data
+        return self.db[self.GRAPH_DATA_COLLECTION].find_one({"_id": object_id})
 
     def push_new_entry(
         self,
@@ -134,14 +131,15 @@ class MongoDatabaseManager:
         layout: List[Tuple[int, int]],
         vertices_metadata: VertexMetadataT,
         additional_config: Optional[Dict[str, Any]] = None,
-    ):
-        if isinstance(graph_id, str):
-            graph_id = self._convert_to_object_id(graph_id)
+    ) -> bool:
+        object_id = self._to_object_id(graph_id)
+        if object_id is None:
+            return False
 
-        self.logger.info(f"Updating graph entry for graph_id={graph_id}")
+        self.logger.info(f"Updating graph entry for graph_id={object_id}")
         n = len(E_adj_list)
-        self.db[self.GRAPH_DATA_COLLECTION].update_one(
-            {"_id": graph_id},
+        result = self.db[self.GRAPH_DATA_COLLECTION].update_one(
+            {"_id": object_id},
             {
                 "$set": {
                     "name": name,
@@ -163,21 +161,27 @@ class MongoDatabaseManager:
             },
         )
 
-    def delete_entry(self, graph_id: Union[ObjectId, str]) -> None:
-        if isinstance(graph_id, str):
-            graph_id = self._convert_to_object_id(graph_id)
+        return result.matched_count == 1
 
-        self.db[self.GRAPH_DATA_COLLECTION].delete_one({"_id": graph_id})
+    def delete_entry(self, graph_id: Union[ObjectId, str]) -> bool:
+        object_id = self._to_object_id(graph_id)
+        if object_id is None:
+            return False
+
+        result = self.db[self.GRAPH_DATA_COLLECTION].delete_one({"_id": object_id})
+        return result.deleted_count == 1
 
     def update_existing_entry(
         self, graph_id: Union[ObjectId, str], new_vals: Dict[str, Any]
-    ) -> None:
-        if isinstance(graph_id, str):
-            graph_id = self._convert_to_object_id(graph_id)
+    ) -> bool:
+        object_id = self._to_object_id(graph_id)
+        if object_id is None:
+            return False
 
-        self.db[self.GRAPH_DATA_COLLECTION].update_one(
-            {"_id": graph_id}, self._build_update_dict(new_vals)
+        result = self.db[self.GRAPH_DATA_COLLECTION].update_one(
+            {"_id": object_id}, self._build_update_dict(new_vals)
         )
+        return result.matched_count == 1
 
     def _build_update_dict(self, new_vals: Dict[str, Any]) -> Dict[str, Any]:
         """
@@ -309,13 +313,15 @@ class MongoDatabaseManager:
 
     def add_graph_to_group(
         self, graph_id: Union[ObjectId, str], group_name: str
-    ) -> None:
-        if isinstance(graph_id, str):
-            graph_id = self._convert_to_object_id(graph_id)
+    ) -> bool:
+        object_id = self._to_object_id(graph_id)
+        if object_id is None:
+            return False
 
-        self.db[self.GRAPH_DATA_COLLECTION].update_one(
-            {"_id": graph_id}, {"$set": {"group": group_name}}
+        result = self.db[self.GRAPH_DATA_COLLECTION].update_one(
+            {"_id": object_id}, {"$set": {"group": group_name}}
         )
+        return result.matched_count == 1
 
     def list_graphs_for_group(self, group_name: str) -> List[Dict[str, Any]]:
         """
@@ -374,11 +380,13 @@ class MongoDatabaseManager:
             )
         return result
 
-    # Will return a mock object id if an error occurs
     @staticmethod
-    def _convert_to_object_id(graph_id: str) -> ObjectId:
-        try:
-            converted_graph_id = ObjectId(graph_id)
-            return converted_graph_id
-        except Exception:
-            return ObjectId("0" * 24)
+    def is_valid_graph_id(graph_id: Union[ObjectId, str]) -> bool:
+        return ObjectId.is_valid(graph_id)
+
+    @staticmethod
+    def _to_object_id(graph_id: Union[ObjectId, str]) -> Optional[ObjectId]:
+        if isinstance(graph_id, ObjectId):
+            return graph_id
+
+        return ObjectId(graph_id) if ObjectId.is_valid(graph_id) else None
