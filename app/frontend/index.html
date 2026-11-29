@@ -2,24 +2,27 @@
 <html lang="en">
     <head>
         <meta charset="UTF-8">
-        <title>App</title>
-    </head>
-    <body>
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>DAGO - Directed Acyclic Graph Visualizer</title>
+        <meta name="description" content="DAGO visualizes, explores and analyzes the structure of large directed acyclic graphs.">
+        <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+        <meta name="color-scheme" content="light dark">
+
         <script>
             (function () {
                 const theme = localStorage.getItem("theme");
                 const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
 
                 if (theme === "dark" || (!theme && prefersDark)) {
-                document.documentElement.classList.add("dark");
+                    document.documentElement.classList.add("dark");
                 } else {
-                document.documentElement.classList.remove("dark");
+                    document.documentElement.classList.remove("dark");
                 }
             })();
         </script>
-
+    </head>
+    <body>
         <div id="root"></div>
         <script type="module" src="/src/main.tsx"></script>
     </body>
-
 </html>

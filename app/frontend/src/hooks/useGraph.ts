@@ -788,13 +788,23 @@ export function useGraph(
       },
     };
 
-    graphInstance.current?.destroy?.();
-    graphInstance.current = new Graph(graphRef.current, config);
+    const container = graphRef.current;
+    const canvasesBeforeInit = new Set(container.querySelectorAll("canvas"));
+
+    graphInstance.current = new Graph(container, config);
+
+    // destroy() drops the WebGL context but leaves the canvas Cosmos added,
+    // so a remount would stack a dead canvas over the live one. React puts
+    // no canvas in this container, so anything new here is ours to remove.
+    const canvasesCreatedByCosmos = Array.from(
+      container.querySelectorAll("canvas")
+    ).filter((canvas) => !canvasesBeforeInit.has(canvas));
 
     return () => {
       highlightTokenRef.current++;
       graphInstance.current?.destroy?.();
       graphInstance.current = null;
+      canvasesCreatedByCosmos.forEach((canvas) => canvas.remove());
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []); // init only once

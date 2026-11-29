@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { useEscapeKey } from "../../hooks/useEscapeKey";
 
 interface CommentModalProps {
   open: boolean;
@@ -20,6 +21,8 @@ const CommentModal: React.FC<CommentModalProps> = ({
   const [text, setText] = useState(initialText);
   const [name, setName] = useState(initialName);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEscapeKey(open, onClose);
 
   useEffect(() => {
     if (open) {

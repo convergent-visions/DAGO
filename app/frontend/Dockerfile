@@ -4,9 +4,11 @@ FROM node:20-slim
 
 WORKDIR /app
 
-COPY . .
+# Deps first so a source edit does not invalidate the install layer.
+COPY package.json package-lock.json ./
+RUN npm ci
 
-RUN npm install
+COPY . .
 RUN npm run build
 
 EXPOSE 30306
