@@ -1,8 +1,14 @@
 import { motion, AnimatePresence } from "framer-motion";
 
-export default function LoadingModal({ message = "Loading graph..." }: { message?: string }) {
+interface LoadingModalProps {
+  open: boolean;
+  message?: string;
+}
+
+export default function LoadingModal({ open, message = "Loading graph..." }: LoadingModalProps) {
   return (
     <AnimatePresence>
+      {open && (
       <motion.div
         className="
           fixed inset-0 z-50 flex items-center justify-center backdrop-blur-sm
@@ -41,6 +47,7 @@ export default function LoadingModal({ message = "Loading graph..." }: { message
           </p>
         </motion.div>
       </motion.div>
+      )}
     </AnimatePresence>
   );
 }

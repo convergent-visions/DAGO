@@ -373,14 +373,13 @@ export default function MainApp() {
     try {
       const baseBody = await loader.handleSaveToDb(groupName ?? undefined, password ?? undefined);
 
-      const body = {
+      await loader.saveGraph({
         ...baseBody,
         canvas_positions: Array.from(pointPositions),
         links: Array.from(links),
-      } as any;
-
-      await loader.saveGraph(body);
-    } finally {
+      });
+    } catch {
+      // The modal already shows loader.saveModalError, no need to rethrow.
     }
   };
 
@@ -611,7 +610,7 @@ export default function MainApp() {
         onConfirm={handleLayoutConfirm}
       />
 
-      {loader.loading && <LoadingModal message={loader.loadingMessage} />}
+      <LoadingModal open={loader.loading} message={loader.loadingMessage} />
 
       {currentGraphUUID && !loader.loading && (
         <RightSidebar
@@ -672,8 +671,8 @@ export default function MainApp() {
         onRefreshGroups={loader.fetchGroups}
       />
 
-      {loader.graphListOpen && (
-        <GraphListModal
+      <GraphListModal
+        open={loader.graphListOpen}
         list={loader.graphList}
         onSelect={async (id) => {
           try {
@@ -691,8 +690,7 @@ export default function MainApp() {
           }
         }}
         onClose={() => loader.setGraphListOpen(false)}
-        />
-      )}
+      />
 
       <SettingsModal
         open={settingsModalOpen}

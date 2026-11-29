@@ -24,7 +24,6 @@ import {
   type GraphProgressEvent,
   type SaveGraphBody,
 } from "../graph/api/graphs";
-import { buildStandaloneGraphHtml } from "../graph/export/buildStandaloneHtml";
 
 type GraphConfig = {
   pointSize: number;
@@ -226,7 +225,12 @@ export function useGraphLoader(params: {
   }, []);
 
   // auto-load by ?g=
+  const autoLoadStartedRef = React.useRef(false);
   React.useEffect(() => {
+    // Once per page load, a remount must not open a second backend session.
+    if (autoLoadStartedRef.current) return;
+    autoLoadStartedRef.current = true;
+
     const params = new URLSearchParams(window.location.search);
     const byQuery = params.get("g");
     const byHash = window.location.hash ? window.location.hash.slice(1) : null;
@@ -558,6 +562,11 @@ export function useGraphLoader(params: {
 
     try {
       const data = await exportGraph(currentGraphUUID);
+      // Loaded on demand: this module inlines the whole cosmos bundle
+      // (~300 kB) as a string and only the export needs it.
+      const { buildStandaloneGraphHtml } = await import(
+        "../graph/export/buildStandaloneHtml"
+      );
       const html = buildStandaloneGraphHtml(data);
       const blob = new Blob([html], { type: "text/html" });
       const filename = `${(data.name || "graph").replace(/[^a-z0-9_-]+/gi, "_")}.html`;

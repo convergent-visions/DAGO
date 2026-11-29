@@ -7,6 +7,7 @@ import type { GraphColors } from "../../../graph/types";
 import type { SettingsModalProps, Theme } from "./types";
 import { cx } from "./utils";
 import ColorRow from "./ColorRow";
+import { useEscapeKey } from "../../../hooks/useEscapeKey";
 import {
   readStoredTheme,
   systemPrefersDark,
@@ -30,6 +31,8 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const [pointSizeInput, setPointSizeInput] = useState(pointSize.toString());
   const [error, setError] = useState<string | null>(null);
+
+  useEscapeKey(open, onClose);
 
   const [defaultColor, setDefaultColor] = useState(colors.default);
   const [parentColor, setParentColor] = useState(colors.parent);
