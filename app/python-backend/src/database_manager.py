@@ -106,27 +106,26 @@ class MongoDatabaseManager:
 
         ttl_seconds = self.temporary_graph_ttl_days * 24 * 60 * 60
         try:
-            collection.create_index(
-                [("last_entry_update", pymongo.ASCENDING)],
-                name=self.TTL_INDEX_NAME,
-                expireAfterSeconds=ttl_seconds,
-                partialFilterExpression={"retention": self.RETENTION_TEMPORARY},
-            )
+            self._create_ttl_index(ttl_seconds)
         except pymongo.errors.OperationFailure as e:
             if e.code != self.INDEX_OPTIONS_CONFLICT:
                 raise
 
-            # Mongo will not recreate a ttl index with a different lifetime, the
-            # value has to be changed in place.
+            # Mongo refuses to recreate a ttl index with a different lifetime.
+            # Changing it with collMod would need dbAdmin, which the app user
+            # does not have, so drop the index and build it again. Dropping an
+            # index never touches the documents.
             self.logger.info(f"Changing graph expiry to {ttl_seconds}s")
-            self.db.command(
-                "collMod",
-                self.GRAPH_DATA_COLLECTION,
-                index={
-                    "name": self.TTL_INDEX_NAME,
-                    "expireAfterSeconds": ttl_seconds,
-                },
-            )
+            collection.drop_index(self.TTL_INDEX_NAME)
+            self._create_ttl_index(ttl_seconds)
+
+    def _create_ttl_index(self, ttl_seconds: int) -> None:
+        self.db[self.GRAPH_DATA_COLLECTION].create_index(
+            [("last_entry_update", pymongo.ASCENDING)],
+            name=self.TTL_INDEX_NAME,
+            expireAfterSeconds=ttl_seconds,
+            partialFilterExpression={"retention": self.RETENTION_TEMPORARY},
+        )
 
     def fetch_data(self, graph_id: Union[ObjectId, str]) -> Optional[Dict[str, Any]]:
         object_id = self._to_object_id(graph_id)
