@@ -12,6 +12,7 @@ const SaveGraphModal: React.FC<SaveGraphModalProps> = ({
   onSubmit,
   loading,
   hash,
+  expiresInDays,
   error,
   groups,
   groupsLoading,
@@ -137,6 +138,7 @@ const SaveGraphModal: React.FC<SaveGraphModalProps> = ({
                 touched={touched}
                 error={error}
                 hash={hash}
+                expiresInDays={expiresInDays}
               />
             </div>
 

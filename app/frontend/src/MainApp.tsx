@@ -637,6 +637,7 @@ export default function MainApp() {
         onSubmit={handleSaveModalSubmit}
         loading={loader.saveModalLoading}
         hash={loader.saveModalHash}
+        expiresInDays={loader.saveModalExpiresInDays}
         error={loader.saveModalError}
         groups={loader.groups}
         groupsLoading={loader.groupsLoading}

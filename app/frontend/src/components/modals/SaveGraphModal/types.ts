@@ -9,6 +9,7 @@ export interface SaveGraphModalProps {
   onSubmit: (groupName: string | null, password: string | null) => void;
   loading: boolean;
   hash: string | null;
+  expiresInDays: number | null;
   error: string | null;
 
   groups: GroupInfo[];

@@ -131,6 +131,9 @@ export function useGraphLoader(params: {
   const [loadFromDbLoading, setLoadFromDbLoading] = React.useState(false);
 
   const [saveModalHash, setSaveModalHash] = React.useState<string | null>(null);
+  const [saveModalExpiresInDays, setSaveModalExpiresInDays] = React.useState<
+    number | null
+  >(null);
   const [saveModalError, setSaveModalError] = React.useState<string | null>(null);
   const [saveModalLoading, setSaveModalLoading] = React.useState(false);
 
@@ -370,10 +373,12 @@ export function useGraphLoader(params: {
       setSaveModalLoading(true);
       setSaveModalError(null);
       setSaveModalHash(null);
+      setSaveModalExpiresInDays(null);
       try {
-        const { hash } = await saveGraphToDb(currentGraphUUID, body);
+        const { hash, expires_in_days } = await saveGraphToDb(currentGraphUUID, body);
         setCurrentGraphHash(hash);
         setSaveModalHash(hash);
+        setSaveModalExpiresInDays(expires_in_days);
         setGraphHashInUrl(hash);
         return hash;
       } catch (e) {
@@ -600,6 +605,7 @@ export function useGraphLoader(params: {
     layoutOverrides,
 
     saveModalHash,
+    saveModalExpiresInDays,
     saveModalError,
     saveModalLoading,
     handleSaveToDb,

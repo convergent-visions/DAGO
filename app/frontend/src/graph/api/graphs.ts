@@ -202,9 +202,15 @@ export type SaveGraphBody = {
   group_password?: string;
 };
 
+export type SaveGraphResult = {
+  hash: string;
+  // Set only for graphs saved without a group, those are removed after a while.
+  expires_in_days: number | null;
+};
+
 export async function saveGraphToDb(uuid: string | null, body: SaveGraphBody) {
   if (!uuid) throw new Error("No graph uuid");
-  return fetchJson<{ hash: string }>(`${API_BASE}/save_graph/${uuid}`, {
+  return fetchJson<SaveGraphResult>(`${API_BASE}/save_graph/${uuid}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
