@@ -160,12 +160,23 @@ class MongoDatabaseManager:
 
         return result.matched_count == 1
 
-    def delete_entry(self, graph_id: Union[ObjectId, str]) -> bool:
+    def delete_graph(
+        self, graph_id: Union[ObjectId, str], group_name: Optional[str] = None
+    ) -> bool:
+        """
+        Returns False when nothing was deleted. Passing a group name keeps the
+        permission check and the delete in one atomic operation, so a graph
+        cannot be moved to another group in between.
+        """
         object_id = self._to_object_id(graph_id)
         if object_id is None:
             return False
 
-        result = self.db[self.GRAPH_DATA_COLLECTION].delete_one({"_id": object_id})
+        query: Dict[str, Any] = {"_id": object_id}
+        if group_name is not None:
+            query["group"] = group_name
+
+        result = self.db[self.GRAPH_DATA_COLLECTION].delete_one(query)
         return result.deleted_count == 1
 
     def update_existing_entry(

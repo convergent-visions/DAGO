@@ -374,6 +374,33 @@ def load_graph_from_db(graph_hash: str):
     return jsonify({"graph_hash": graph_hash, **built}), 200
 
 
+@graph_bp.route("/graph/<string:graph_hash>", methods=["DELETE"])
+def delete_graph_from_db(graph_hash: str):
+    logger = get_logger()
+    db_manager = get_db_manager()
+
+    logger.info(f"Received call on endpoint DELETE /graph/<graph_hash={graph_hash}>")
+
+    data = request.get_json(silent=True) or {}
+    group_name = data.get("group_name")
+    group_password = data.get("group_password")
+
+    if not group_name or not group_password:
+        return jsonify({"error": "Group name and password are required"}), 400
+
+    if not db_manager.is_valid_graph_id(graph_hash):
+        return jsonify({"error": "Invalid graph hash"}), 400
+
+    if not db_manager.verify_group_password(group_name, group_password):
+        return jsonify({"error": "Invalid group or password"}), 403
+
+    if not db_manager.delete_graph(graph_hash, group_name=group_name):
+        return jsonify({"error": "No graph with such hash in this group"}), 404
+
+    logger.info(f"Deleted graph {graph_hash} from group {group_name}")
+    return jsonify({"deleted": graph_hash}), 200
+
+
 @graph_bp.route("/g/<string:graph_hash>", methods=["GET"])
 def redirect_to_front(graph_hash: str):
     frontend_url = request.host_url.rstrip("/")
