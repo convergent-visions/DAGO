@@ -248,15 +248,33 @@ class MongoDatabaseManager:
             {"group_name": group_name}
         )
 
-    def create_graph_group(self, group_name: str, password: str) -> Dict:
+    def create_graph_group(self, group_name: str, password: str) -> bool:
+        """
+        Returns False if a group of that name already exists.
+        """
         password_hash = hashlib.sha256(password.encode()).hexdigest()
-        doc = {
-            "group_name": group_name,
-            "password_hash": password_hash,
-            "created_at": datetime.datetime.utcnow(),
-        }
-        self.db[self.GRAPH_GROUPS_COLLECTION].insert_one(doc)
-        return doc
+        try:
+            self.db[self.GRAPH_GROUPS_COLLECTION].insert_one(
+                {
+                    "group_name": group_name,
+                    "password_hash": password_hash,
+                    "created_at": datetime.datetime.utcnow(),
+                }
+            )
+            return True
+        except pymongo.errors.DuplicateKeyError:
+            return False
+
+    def authorize_group(self, group_name: str, password: str) -> bool:
+        """
+        Creates the group when it does not exist yet, otherwise checks the password.
+        The insert is what decides who creates the group, so two concurrent saves
+        cannot end up with two groups of the same name.
+        """
+        if self.create_graph_group(group_name, password):
+            return True
+
+        return self.verify_group_password(group_name, password)
 
     def verify_group_password(self, name: str, password_plain: str) -> bool:
         group = self.get_group(name)

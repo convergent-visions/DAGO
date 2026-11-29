@@ -309,12 +309,8 @@ def save_graph_to_db(graph_uuid: str):
     group_password = data.get("group_password", None)
 
     if group_name is not None and group_password is not None:
-        group = db_manager.get_group(group_name)
-        if group is None:
-            db_manager.create_graph_group(group_name, group_password)
-        else:
-            if not db_manager.verify_group_password(group_name, group_password):
-                return jsonify({"error": "Invalid group password"}), 403
+        if not db_manager.authorize_group(group_name, group_password):
+            return jsonify({"error": "Invalid group password"}), 403
 
     linearized_layout = data["canvas_positions"]
     layout = linearized_layout_to_pairs(linearized_layout)
