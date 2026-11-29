@@ -654,6 +654,8 @@ def update_graph_config(graph_hash: str):
 
     try:
         updated = db_manager.update_existing_entry(graph_hash, new_vals)
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
     except Exception as e:
         logger.exception("Failed to update graph config")
         return jsonify({"error": str(e)}), 500

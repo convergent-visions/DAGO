@@ -183,10 +183,26 @@ class MongoDatabaseManager:
         )
         return result.matched_count == 1
 
+    # A full array and a delta on the same array would land in two different
+    # mongo operators, which mongo rejects as a conflicting path.
+    CONFLICTING_UPDATE_FIELDS = (
+        ("favorites", "favorite_add"),
+        ("favorites", "favorite_remove"),
+        ("comments", "comment_add"),
+        ("comments", "comment_remove"),
+    )
+
     def _build_update_dict(self, new_vals: Dict[str, Any]) -> Dict[str, Any]:
         """
         Builds update dict for MongoDB update operation based on new_vals.
+        Raises ValueError when the caller asked for something we cannot apply.
         """
+
+        for array_field, delta_field in self.CONFLICTING_UPDATE_FIELDS:
+            if array_field in new_vals and delta_field in new_vals:
+                raise ValueError(
+                    f"Cannot update {array_field} and {delta_field} in one request"
+                )
 
         # Sets per operator
         ops: Dict[str, Dict[str, Any]] = {
@@ -232,8 +248,8 @@ class MongoDatabaseManager:
             for vertex_index, vertex_update_list in vertices_updates_list:
                 for field, new_val in vertex_update_list:
                     if field in ("N", "index"):
-                        raise RuntimeError(
-                            "Attempted to change data that cannot be updated after creation"
+                        raise ValueError(
+                            f"Field {field} cannot be changed after creation"
                         )
                     set_part[f"vertices.{vertex_index}.{field}"] = new_val
 
@@ -241,12 +257,7 @@ class MongoDatabaseManager:
         set_part["last_entry_update"] = datetime.datetime.utcnow()
 
         # Clean up empty operators
-        update: Dict[str, Any] = {op: payload for op, payload in ops.items() if payload}
-
-        if not update:
-            raise RuntimeError("Empty update dict")
-
-        return update
+        return {op: payload for op, payload in ops.items() if payload}
 
     # Groups
     def get_group(self, group_name: str) -> Optional[Dict]:
