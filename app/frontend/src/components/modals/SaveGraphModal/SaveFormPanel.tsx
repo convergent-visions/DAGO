@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Info, Link as LinkIcon, Lock, Copy, Check } from "lucide-react";
+import { Info, Link as LinkIcon, Lock, Copy, Check, Clock } from "lucide-react";
 
 interface SaveFormPanelProps {
   groupName: string;
@@ -15,6 +15,7 @@ interface SaveFormPanelProps {
 
   error: string | null;
   hash: string | null;
+  expiresInDays: number | null;
 }
 
 const SaveFormPanel: React.FC<SaveFormPanelProps> = ({
@@ -27,6 +28,7 @@ const SaveFormPanel: React.FC<SaveFormPanelProps> = ({
   touched,
   error,
   hash,
+  expiresInDays,
 }) => {
   const showGroupPasswordWarning = touched && !!groupName.trim() && !password.trim();
   const [copied, setCopied] = useState(false);
@@ -65,6 +67,14 @@ const SaveFormPanel: React.FC<SaveFormPanelProps> = ({
           </label>
           <span className="text-[10px] text-gray-500 dark:text-gray-500">
             leave empty to save without a group
+          </span>
+        </div>
+
+        <div className="flex items-start gap-1.5 text-[10px] text-gray-600 dark:text-gray-400">
+          <Info size={11} className="mt-0.5 shrink-0 text-gray-500 dark:text-gray-500" />
+          <span>
+            A graph saved without a group is reachable by its link only, and it is
+            kept temporarily. Save it into a group to keep it for good.
           </span>
         </div>
 
@@ -161,6 +171,16 @@ const SaveFormPanel: React.FC<SaveFormPanelProps> = ({
             <LinkIcon size={12} />
             <span className="font-semibold">Saved successfully</span>
           </div>
+
+          {expiresInDays !== null && (
+            <div className="flex items-start gap-1.5">
+              <Clock size={12} className="mt-0.5 shrink-0" />
+              <span>
+                Saved without a group, so it will be removed in {expiresInDays} days.
+                Saving it into a group keeps it.
+              </span>
+            </div>
+          )}
 
           <div className="flex items-start justify-between gap-2">
             <div className="flex flex-col gap-0.5">

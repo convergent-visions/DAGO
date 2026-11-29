@@ -56,6 +56,7 @@ services:
       LAYOUT_SERVICE_IP_ADDRESS: cpp-backend
       LAYOUT_SERVICE_PORT: 30311
       MAX_CONTENT_LENGTH_MB: ${MAX_CONTENT_LENGTH_MB:-100}
+      UNGROUPED_GRAPH_TTL_DAYS: ${UNGROUPED_GRAPH_TTL_DAYS:-30}
       GUNICORN_WORKERS: ${GUNICORN_WORKERS:-1}
       GUNICORN_TIMEOUT: ${GUNICORN_TIMEOUT:-1200}
     expose:
@@ -72,7 +73,7 @@ services:
       test:
         [
           "CMD-SHELL",
-          "python -c \"import socket; s=socket.create_connection(('127.0.0.1', 30301), 5); s.close()\"",
+          "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:30301/health', timeout=4)\"",
         ]
       interval: 15s
       timeout: 5s

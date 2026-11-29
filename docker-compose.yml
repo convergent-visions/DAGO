@@ -36,6 +36,7 @@ services:
       LAYOUT_SERVICE_IP_ADDRESS: "cpp-backend"
       LAYOUT_SERVICE_PORT: "30311"
       MAX_CONTENT_LENGTH_MB: "100"
+      UNGROUPED_GRAPH_TTL_DAYS: "30"
       GUNICORN_WORKERS: "1"
       GUNICORN_TIMEOUT: "1200"
     ports:

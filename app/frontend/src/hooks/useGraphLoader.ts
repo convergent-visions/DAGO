@@ -5,6 +5,7 @@ import type { GraphColors } from "../graph/types";
 import {
   getGroups,
   getGraphsInGroup,
+  deleteGraphFromGroup,
   type GroupInfo,
   type GraphListItem,
 } from "../graph/api/groups";
@@ -121,11 +122,17 @@ export function useGraphLoader(params: {
 
   const [graphList, setGraphList] = React.useState<GraphListItem[]>([]);
   const [graphListOpen, setGraphListOpen] = React.useState(false);
+  // Credentials of the group the open list belongs to. Deleting needs them and
+  // we do not want to ask for the password again for every graph.
+  const activeGroup = React.useRef<{ name: string; password: string } | null>(null);
 
   const [loadFromDbError, setLoadFromDbError] = React.useState<string | null>(null);
   const [loadFromDbLoading, setLoadFromDbLoading] = React.useState(false);
 
   const [saveModalHash, setSaveModalHash] = React.useState<string | null>(null);
+  const [saveModalExpiresInDays, setSaveModalExpiresInDays] = React.useState<
+    number | null
+  >(null);
   const [saveModalError, setSaveModalError] = React.useState<string | null>(null);
   const [saveModalLoading, setSaveModalLoading] = React.useState(false);
 
@@ -253,6 +260,7 @@ export function useGraphLoader(params: {
           return;
         }
 
+        activeGroup.current = { name: groupName, password };
         setGraphList(list);
         setGraphListOpen(true);
       } catch (e) {
@@ -285,6 +293,36 @@ export function useGraphLoader(params: {
       }
     },
     [fitView]
+  );
+
+  const handleDeleteGraphFromDb = React.useCallback(
+    async (graphId: string) => {
+      const group = activeGroup.current;
+      if (!group) {
+        throw new Error("Open the group again to delete graphs from it.");
+      }
+
+      await deleteGraphFromGroup(graphId, group.name, group.password);
+
+      const remaining = graphList.filter((g) => g.id !== graphId);
+      setGraphList(remaining);
+      if (!remaining.length) setGraphListOpen(false);
+
+      // The graph stays on the canvas, it just has nowhere to save to anymore.
+      // Dropping the hash also stops the annotation sync from retrying.
+      if (currentGraphHash === graphId) {
+        setCurrentGraphHash(null);
+        markSyncInitialized(false);
+        clearHashInUrl();
+      }
+    },
+    [
+      graphList,
+      currentGraphHash,
+      setCurrentGraphHash,
+      markSyncInitialized,
+      clearHashInUrl,
+    ]
   );
 
   // load by hash modal
@@ -339,10 +377,12 @@ export function useGraphLoader(params: {
       setSaveModalLoading(true);
       setSaveModalError(null);
       setSaveModalHash(null);
+      setSaveModalExpiresInDays(null);
       try {
-        const { hash } = await saveGraphToDb(currentGraphUUID, body);
+        const { hash, expires_in_days } = await saveGraphToDb(currentGraphUUID, body);
         setCurrentGraphHash(hash);
         setSaveModalHash(hash);
+        setSaveModalExpiresInDays(expires_in_days);
         setGraphHashInUrl(hash);
         return hash;
       } catch (e) {
@@ -562,6 +602,7 @@ export function useGraphLoader(params: {
     loadFromDbLoading,
     handleLoadFromDbSubmit,
     handleSelectGraphFromDb,
+    handleDeleteGraphFromDb,
 
     loadError,
     loadLoading,
@@ -573,6 +614,7 @@ export function useGraphLoader(params: {
     layoutOverrides,
 
     saveModalHash,
+    saveModalExpiresInDays,
     saveModalError,
     saveModalLoading,
     handleSaveToDb,

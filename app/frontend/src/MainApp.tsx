@@ -636,6 +636,7 @@ export default function MainApp() {
         onSubmit={handleSaveModalSubmit}
         loading={loader.saveModalLoading}
         hash={loader.saveModalHash}
+        expiresInDays={loader.saveModalExpiresInDays}
         error={loader.saveModalError}
         groups={loader.groups}
         groupsLoading={loader.groupsLoading}
@@ -678,6 +679,14 @@ export default function MainApp() {
             await loader.handleSelectGraphFromDb(id);
           } catch (e) {
             toast.showError(e instanceof Error ? e.message : "Failed to load graph");
+          }
+        }}
+        onDelete={async (id) => {
+          try {
+            await loader.handleDeleteGraphFromDb(id);
+            toast.showInfo("Graph deleted from the database");
+          } catch (e) {
+            toast.showError(e instanceof Error ? e.message : "Failed to delete graph");
           }
         }}
         onClose={() => loader.setGraphListOpen(false)}

@@ -308,13 +308,14 @@ def save_graph_to_db(graph_uuid: str):
     group_name = data.get("group_name", None)
     group_password = data.get("group_password", None)
 
-    if group_name is not None and group_password is not None:
-        group = db_manager.get_group(group_name)
-        if group is None:
-            db_manager.create_graph_group(group_name, group_password)
-        else:
-            if not db_manager.verify_group_password(group_name, group_password):
-                return jsonify({"error": "Invalid group password"}), 403
+    # The group is what guards loading and deleting a graph, so it only gets
+    # written when the caller proved it knows the group password.
+    if group_name is not None and group_password is None:
+        return jsonify({"error": "Group password is required"}), 400
+
+    if group_name is not None:
+        if not db_manager.authorize_group(group_name, group_password):
+            return jsonify({"error": "Invalid group password"}), 403
 
     linearized_layout = data["canvas_positions"]
     layout = linearized_layout_to_pairs(linearized_layout)
@@ -331,32 +332,44 @@ def save_graph_to_db(graph_uuid: str):
         key: data.get(key) for key in additional_config_keys if key in data
     }
 
-    if not db_manager.check_if_contains_graph_with_hash(graph_hash):
-        graph_hash = db_manager.push_new_entry(
+    adjacency_list = [
+        list(G_gt.get_out_neighbors(i)) for i in range(G_gt.num_vertices())
+    ]
+
+    saved_hash = None
+    if graph_hash:
+        overridden = db_manager.override_existing_entry(
+            graph_id=graph_hash,
             name=name,
-            E_adj_list=[
-                list(G_gt.get_out_neighbors(i)) for i in range(G_gt.num_vertices())
-            ],
+            E_adj_list=adjacency_list,
             layout=layout,
             vertices_metadata=vertices_metadata,
             additional_config=additional_config,
         )
-    else:
-        db_manager.override_existing_entry(
-            graph_id=graph_hash,
+        # The hash can point at a graph that was deleted in the meantime, then
+        # we just save it as a new one.
+        if overridden:
+            saved_hash = graph_hash
+
+    if saved_hash is None:
+        saved_hash = db_manager.push_new_entry(
             name=name,
-            E_adj_list=[
-                list(G_gt.get_out_neighbors(i)) for i in range(G_gt.num_vertices())
-            ],
+            E_adj_list=adjacency_list,
             layout=layout,
             vertices_metadata=vertices_metadata,
             additional_config=additional_config,
+            permanent=group_name is not None,
         )
 
     if group_name is not None:
-        db_manager.add_graph_to_group(graph_hash, group_name)
+        db_manager.add_graph_to_group(saved_hash, group_name)
 
-    return jsonify({"hash": graph_hash}), 200
+    # Only graphs outside a group expire, and only when retention is turned on.
+    expires_in_days = None
+    if group_name is None and db_manager.temporary_graph_ttl_days:
+        expires_in_days = db_manager.temporary_graph_ttl_days
+
+    return jsonify({"hash": saved_hash, "expires_in_days": expires_in_days}), 200
 
 
 @graph_bp.route("/load_graph/<string:graph_hash>", methods=["GET"])
@@ -370,6 +383,33 @@ def load_graph_from_db(graph_hash: str):
     built = build_graph_from_graph_data(graph_data)
 
     return jsonify({"graph_hash": graph_hash, **built}), 200
+
+
+@graph_bp.route("/graph/<string:graph_hash>", methods=["DELETE"])
+def delete_graph_from_db(graph_hash: str):
+    logger = get_logger()
+    db_manager = get_db_manager()
+
+    logger.info(f"Received call on endpoint DELETE /graph/<graph_hash={graph_hash}>")
+
+    data = request.get_json(silent=True) or {}
+    group_name = data.get("group_name")
+    group_password = data.get("group_password")
+
+    if not group_name or not group_password:
+        return jsonify({"error": "Group name and password are required"}), 400
+
+    if not db_manager.is_valid_graph_id(graph_hash):
+        return jsonify({"error": "Invalid graph hash"}), 400
+
+    if not db_manager.verify_group_password(group_name, group_password):
+        return jsonify({"error": "Invalid group or password"}), 403
+
+    if not db_manager.delete_graph(graph_hash, group_name=group_name):
+        return jsonify({"error": "No graph with such hash in this group"}), 404
+
+    logger.info(f"Deleted graph {graph_hash} from group {group_name}")
+    return jsonify({"deleted": graph_hash}), 200
 
 
 @graph_bp.route("/g/<string:graph_hash>", methods=["GET"])
@@ -653,10 +693,18 @@ def update_graph_config(graph_hash: str):
     if not new_vals:
         return jsonify({"error": "No allowed fields in payload"}), 400
 
+    if not db_manager.is_valid_graph_id(graph_hash):
+        return jsonify({"error": "Invalid graph hash"}), 400
+
     try:
-        db_manager.update_existing_entry(graph_hash, new_vals)
+        updated = db_manager.update_existing_entry(graph_hash, new_vals)
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
     except Exception as e:
         logger.exception("Failed to update graph config")
         return jsonify({"error": str(e)}), 500
+
+    if not updated:
+        return jsonify({"error": "No graph with such hash kept in the database"}), 404
 
     return jsonify({"status": "ok"}), 200
