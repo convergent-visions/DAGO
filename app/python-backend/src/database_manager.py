@@ -55,6 +55,28 @@ class MongoDatabaseManager:
             self.logger.warning(f"Database ping failed: {e}")
             return False
 
+    def ensure_indexes(self) -> None:
+        """
+        Creates the indexes the app queries rely on. Index creation is idempotent,
+        so this runs on every startup. A failure here must not take the app down,
+        it only means queries stay slow.
+        """
+        try:
+            self.db[self.GRAPH_DATA_COLLECTION].create_index(
+                [
+                    ("group", pymongo.ASCENDING),
+                    ("last_entry_update", pymongo.DESCENDING),
+                ],
+                name="group_recent",
+            )
+            self.db[self.GRAPH_GROUPS_COLLECTION].create_index(
+                [("group_name", pymongo.ASCENDING)],
+                name="group_name_unique",
+                unique=True,
+            )
+        except pymongo.errors.PyMongoError as e:
+            self.logger.error(f"Could not create indexes: {e}")
+
     def check_if_contains_graph_with_hash(self, graph_id: Union[ObjectId, str]) -> bool:
         return self.fetch_data(graph_id) is not None
 

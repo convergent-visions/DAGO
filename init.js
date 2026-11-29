@@ -15,3 +15,8 @@ db.createUser({
         { role: "readWrite", db: appDbName }
     ]
 });
+
+// Same indexes the backend creates on startup, so a fresh database is already
+// set up before the first request arrives.
+db.graph_data.createIndex({ group: 1, last_entry_update: -1 }, { name: "group_recent" });
+db.graph_groups.createIndex({ group_name: 1 }, { name: "group_name_unique", unique: true });

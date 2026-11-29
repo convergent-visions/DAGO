@@ -31,6 +31,7 @@ def create_app() -> Flask:
     app.config["DB_MANAGER"] = MongoDatabaseManager(
         MONGODB_URI, MONGO_DB_NAME, logger=logger
     )
+    app.config["DB_MANAGER"].ensure_indexes()
     app.config["LAYOUT_SERVICE_IP_ADDRESS"] = LAYOUT_SERVICE_IP_ADDRESS
     app.config["LAYOUT_SERVICE_PORT"] = LAYOUT_SERVICE_PORT
     app.config["MAX_CONTENT_LENGTH"] = MAX_CONTENT_LENGTH_MB * 1024 * 1024
