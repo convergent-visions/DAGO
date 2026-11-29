@@ -327,32 +327,38 @@ def save_graph_to_db(graph_uuid: str):
         key: data.get(key) for key in additional_config_keys if key in data
     }
 
-    if not db_manager.check_if_contains_graph_with_hash(graph_hash):
-        graph_hash = db_manager.push_new_entry(
+    adjacency_list = [
+        list(G_gt.get_out_neighbors(i)) for i in range(G_gt.num_vertices())
+    ]
+
+    saved_hash = None
+    if graph_hash:
+        overridden = db_manager.override_existing_entry(
+            graph_id=graph_hash,
             name=name,
-            E_adj_list=[
-                list(G_gt.get_out_neighbors(i)) for i in range(G_gt.num_vertices())
-            ],
+            E_adj_list=adjacency_list,
             layout=layout,
             vertices_metadata=vertices_metadata,
             additional_config=additional_config,
         )
-    else:
-        db_manager.override_existing_entry(
-            graph_id=graph_hash,
+        # The hash can point at a graph that was deleted in the meantime, then
+        # we just save it as a new one.
+        if overridden:
+            saved_hash = graph_hash
+
+    if saved_hash is None:
+        saved_hash = db_manager.push_new_entry(
             name=name,
-            E_adj_list=[
-                list(G_gt.get_out_neighbors(i)) for i in range(G_gt.num_vertices())
-            ],
+            E_adj_list=adjacency_list,
             layout=layout,
             vertices_metadata=vertices_metadata,
             additional_config=additional_config,
         )
 
     if group_name is not None:
-        db_manager.add_graph_to_group(graph_hash, group_name)
+        db_manager.add_graph_to_group(saved_hash, group_name)
 
-    return jsonify({"hash": graph_hash}), 200
+    return jsonify({"hash": saved_hash}), 200
 
 
 @graph_bp.route("/load_graph/<string:graph_hash>", methods=["GET"])

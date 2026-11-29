@@ -79,9 +79,6 @@ class MongoDatabaseManager:
         except pymongo.errors.PyMongoError as e:
             self.logger.error(f"Could not create indexes: {e}")
 
-    def check_if_contains_graph_with_hash(self, graph_id: Union[ObjectId, str]) -> bool:
-        return self.fetch_data(graph_id) is not None
-
     def fetch_data(self, graph_id: Union[ObjectId, str]) -> Optional[Dict[str, Any]]:
         object_id = self._to_object_id(graph_id)
         if object_id is None:
