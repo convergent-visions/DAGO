@@ -115,6 +115,26 @@
 
   graph.setPointPositions(new Float32Array(positions));
   graph.setLinks(new Float32Array(links));
+
+  var pointOpacityInput = document.getElementById("point-opacity");
+  if (pointOpacityInput && data.pointRgba) {
+    var pointColors = new Float32Array(positions.length * 2);
+    var pointRgba = data.pointRgba.slice();
+    function applyPointOpacity(opacity) {
+      pointRgba[3] = opacity;
+      for (var offset = 0; offset < pointColors.length; offset += 4) {
+        pointColors.set(pointRgba, offset);
+      }
+      graph.setPointColors(pointColors);
+    }
+
+    pointOpacityInput.value = String(pointRgba[3]);
+    applyPointOpacity(pointRgba[3]);
+    pointOpacityInput.addEventListener("input", function () {
+      applyPointOpacity(pointOpacityInput.valueAsNumber);
+      graph.render();
+    });
+  }
   graph.render();
   // Belt-and-suspenders: don't rely solely on the library's internal
   // fitViewOnInit timer, which can race with layout/paint on first load.

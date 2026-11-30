@@ -1,6 +1,7 @@
 import cosmosLib from "@cosmograph/cosmos/dist/index.min.js?raw";
 import viewerScript from "./standaloneViewer.js?raw";
 import { DEFAULT_BACKGROUND_BY_THEME, DEFAULT_GRAPH_COLORS } from "../config";
+import { hexToRgba01 } from "../utils/color";
 
 export type ExportGraphVertex = {
   index: number;
@@ -33,7 +34,12 @@ function escapeHtml(value: string): string {
 // Small graphs read better with big, well-separated dots; dense ones need
 // smaller points so the layout doesn't turn into a solid blob.
 function defaultPointSizeFor(nodeCount: number, configuredSize?: number): number {
-  const floor = nodeCount <= 300 ? 6 : nodeCount <= 3000 ? 4 : nodeCount <= 10000 ? 2.5 : 1.5;
+  const floor =
+    nodeCount <= 300 ? 6 :
+    nodeCount <= 3000 ? 4 :
+    nodeCount <= 10000 ? 2.5 :
+    0.1;
+
   return Math.max(configuredSize || 0, floor);
 }
 
@@ -66,6 +72,7 @@ export function buildStandaloneGraphHtml(payload: ExportGraphPayload): string {
     properties,
     pointSize,
     pointColor: DEFAULT_GRAPH_COLORS.default,
+    pointRgba: hexToRgba01(DEFAULT_GRAPH_COLORS.default, 0.65),
     linkColor: "#9CA3AF",
     theme,
     background,
@@ -180,7 +187,12 @@ export function buildStandaloneGraphHtml(payload: ExportGraphPayload): string {
 
     <div class="field">
       <label>Point size <span id="point-size-value"></span></label>
-      <input id="point-size" type="range" min="0.5" max="16" step="0.5" />
+      <input id="point-size" type="range" min="0.1" max="16" step="0.1" />
+    </div>
+
+    <div class="field">
+      <label for="point-opacity">Point opacity</label>
+      <input id="point-opacity" type="range" min="0.1" max="1" step="0.05" />
     </div>
 
     <div class="field">
