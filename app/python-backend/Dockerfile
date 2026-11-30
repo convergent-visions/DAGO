@@ -1,4 +1,4 @@
-FROM tiagopeixoto/graph-tool:latest
+FROM tiagopeixoto/graph-tool:release-2.97
 
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
 
