@@ -1,10 +1,26 @@
+/** An incoming edge: which node it comes from, and its index in `flatLinks`. */
 type ParentEdge = {
   parent: number;
   edgeIndex: number;
 };
 
+/**
+ * Reverse adjacency: node index -> its incoming edges. Nodes with no parents
+ * are absent rather than mapped to an empty array, so callers must treat a
+ * missing key as "this is a root".
+ */
 export type ParentsByNode = Map<number, ParentEdge[]>;
 
+/**
+ * Splits the direct neighbours of `selectedIndices` into parents (edge points
+ * at a selected node) and children (edge leaves one).
+ *
+ * `flatLinks` is a flat source/target pair list, so this is a full O(E) scan on
+ * every call, with no index built. It runs on every selection, search change
+ * and result-card hover, which is the dominant cost of recolouring a large
+ * graph. Note the `else if`: an edge between two selected nodes counts only as
+ * a parent edge.
+ */
 export const computeParentsChildren = (
   selectedIndices: number[],
   flatLinks: Float32Array
@@ -24,6 +40,10 @@ export const computeParentsChildren = (
   return { parents, children };
 };
 
+/**
+ * Builds the reverse adjacency index in one O(E) pass. Callers memoize this per
+ * `links` array, since every path query reuses the same index.
+ */
 export const buildParentsByNode = (
   flatLinks: Float32Array
 ): ParentsByNode => {
@@ -47,6 +67,16 @@ export const buildParentsByNode = (
   return parentsByNode;
 };
 
+/**
+ * Finds a shortest path from `startNode` up to a root, following edges
+ * backwards, and returns the nodes and edge indices along it.
+ *
+ * Breadth-first, so the root it reaches is the fewest hops away when a node has
+ * several ancestors; it stops at the first parentless node it dequeues. O(V+E)
+ * in the worst case, bounded by the ancestor subgraph in practice. Returns two
+ * empty sets when no root is reachable, which in a well-formed DAG only happens
+ * if every ancestor was already visited, i.e. the graph has a cycle.
+ */
 export const computeShortestPathToRoot = (
   startNode: number,
   parentsByNode: ParentsByNode

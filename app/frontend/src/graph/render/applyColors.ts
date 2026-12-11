@@ -3,6 +3,25 @@ import type { GraphColors } from "../types";
 import { COLOR_DEFAULT_LINK, hexToRgba01 } from "../utils/color";
 import { clamp01 } from "../../utils/math";
 
+/**
+ * Repaints the whole graph: writes point colours, point sizes, edge colours and
+ * edge widths straight into Cosmos, then returns the indices that now carry a
+ * pinned tooltip (selection plus its direct parents and children).
+ *
+ * Node colour priority, highest first: hovered result card, selected, parent,
+ * child, search hit, default. Focus mode layers on top of that - nodes and
+ * edges outside the focus set keep their role colour but have their alpha
+ * scaled by the masked-opacity multipliers, so masking never hides a
+ * highlight, it only dims it.
+ *
+ * Cost: one O(E) pass over the edges plus one O(V) pass over the nodes, and it
+ * allocates four fresh typed arrays every call. At 10k+ nodes that is a few
+ * hundred kB per repaint, and a repaint happens on every result-card hover, so
+ * reusing the buffers across calls is the obvious next optimisation.
+ *
+ * Caller must not pass an empty position buffer; it returns an empty array
+ * rather than painting if Cosmos has no positions yet.
+ */
 export const applyGraphColors = (args: {
   g: Graph;
   links: Float32Array;
