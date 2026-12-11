@@ -37,6 +37,7 @@ import type { LayoutType, LayoutOverrides } from "./graph/api/graphs";
 
 import AppToastModal from "./components/modals/AppToastModal";
 import { useAppToast } from "./hooks/useAppToast";
+import { clamp01 } from "./utils/math";
 
 type GraphConfig = {
   pointSize: number;
@@ -402,8 +403,6 @@ export default function MainApp() {
       clearFocusedNodes();
     }
   };
-
-  const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 
   const handleMaskedPointOpacityChange = (value: string) => {
     const parsed = Number(value);

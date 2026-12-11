@@ -1,6 +1,7 @@
 import type { Graph } from "@cosmograph/cosmos";
 import type { GraphColors } from "../types";
 import { COLOR_DEFAULT_LINK, hexToRgba01 } from "../utils/color";
+import { clamp01 } from "../../utils/math";
 
 export const applyGraphColors = (args: {
   g: Graph;
@@ -39,7 +40,6 @@ export const applyGraphColors = (args: {
     focusPathEdgeIndices = new Set(),
   } = args;
 
-  const clamp01 = (value: number) => Math.max(0, Math.min(1, value));
   const pointMaskMultiplier = focusMode === "on" ? clamp01(maskedPointOpacity) : 1.0;
   const linkMaskMultiplier = focusMode === "on" ? clamp01(maskedLinkOpacity) : 1.0;
   const scaleAlpha = (rgba: [number, number, number, number], factor: number): [number, number, number, number] => [

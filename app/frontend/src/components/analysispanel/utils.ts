@@ -1,9 +1,5 @@
 export type Pos = { x: number; y: number };
 
-export function clamp(n: number, min: number, max: number) {
-  return Math.max(min, Math.min(max, n));
-}
-
 export function fmtPct(x?: number) {
   if (x === undefined || Number.isNaN(x)) return "-";
   return `${x.toFixed(1)}%`;

@@ -5,6 +5,7 @@ import { useFavorites } from "../../hooks/useFavorites";
 import { SearchPanel } from "./SearchPanel";
 import { FavoritesPanel } from "./FavoritesPanel";
 import CommentsPanel from "./CommentsPanel";
+import { clamp } from "../../utils/math";
 
 type TabKey = "search" | "favorites" | "comments";
 
@@ -28,9 +29,6 @@ const COLLAPSED_W = 64;
 const MIN_W = 260;
 const DEFAULT_W = 320;
 const MAX_W = 360;
-
-const clamp = (v: number, min: number, max: number) =>
-  Math.min(max, Math.max(min, v));
 
 const RS_KEY = "rightSidebarWidth";
 

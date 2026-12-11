@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import NodeInfo, { NodeInfoProps } from "./NodeInfo";
 import ExportMenuButton from "./ExportMenuButton";
+import { clamp } from "../../utils/math";
 
 interface LeftSidebarProps {
   handleLoadClick: () => void;
@@ -40,9 +41,6 @@ const COLLAPSED_W = 64;
 const MIN_W = 240;
 const FULL_W = 320;
 const MAX_W = 400;
-
-const clamp = (v: number, min: number, max: number) =>
-  Math.min(max, Math.max(min, v));
 
 const LS_KEY = "leftSidebarWidth";
 

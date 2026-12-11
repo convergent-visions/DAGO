@@ -1,5 +1,6 @@
 import * as React from "react";
-import { clamp, type Pos } from "./utils";
+import { type Pos } from "./utils";
+import { clamp } from "../../utils/math";
 
 type Mode = "collapsed" | "expanded";
 
