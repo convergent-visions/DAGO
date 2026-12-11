@@ -136,9 +136,6 @@ export function useGraphLoader(params: {
   const [saveModalError, setSaveModalError] = React.useState<string | null>(null);
   const [saveModalLoading, setSaveModalLoading] = React.useState(false);
 
-  const [loadError, setLoadError] = React.useState<string | null>(null);
-  const [loadLoading, setLoadLoading] = React.useState(false);
-
   const [layoutOverrides, setLayoutOverrides] = React.useState<LayoutOverrides>({});
 
   const [categories, setCategories] = React.useState<string[] | null>(null);
@@ -241,7 +238,7 @@ export function useGraphLoader(params: {
     loadGraphByHash(g)
       .then((data) => applyLoadedGraph(data, { urlHash: g, fit: true }))
       .catch((e) => {
-        setLoadError(errMessage(e, "Failed to load graph from link."));
+        console.error(errMessage(e, "Failed to load graph from link."));
       })
       .finally(() => setLoading(false));
   }, []);
@@ -328,17 +325,10 @@ export function useGraphLoader(params: {
   // load by hash modal
   const handleLoadByHash = React.useCallback(async (hash: string) => {
     try {
-      setLoadLoading(true);
-      setLoadError(null);
-
       const data = await loadGraphByHash(hash.trim());
       applyLoadedGraph(data, { urlHash: hash.trim(), fit: true });
     } catch (e) {
-      const msg = errMessage(e, "Graph not found for the given hash.");
-      setLoadError(msg);
-      throw new Error(msg);
-    } finally {
-      setLoadLoading(false);
+      throw new Error(errMessage(e, "Graph not found for the given hash."));
     }
   }, []);
 
@@ -604,10 +594,7 @@ export function useGraphLoader(params: {
     handleSelectGraphFromDb,
     handleDeleteGraphFromDb,
 
-    loadError,
-    loadLoading,
     handleLoadByHash,
-    setLoadError,
 
     categories,
     currentCategory,

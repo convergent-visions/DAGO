@@ -84,13 +84,6 @@ export function useDockedPanelPosition(opts: {
     [clampToViewport, maybeSnapY, mode]
   );
 
-  // re-clamp on resize
-  React.useEffect(() => {
-    const onResize = () => {
-    };
-    void onResize;
-  }, []);
-
   const reclampAfterLayout = React.useCallback(
     (setPos: React.Dispatch<React.SetStateAction<Pos>>) => {
       requestAnimationFrame(() => {
@@ -103,7 +96,6 @@ export function useDockedPanelPosition(opts: {
   );
 
   return {
-    mode,
     clampNow,
     clampAndSnapNow,
     reclampAfterLayout,

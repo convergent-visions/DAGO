@@ -101,7 +101,6 @@ export function useGraph(
 
   // Handshake: wait until Cosmos confirms hover over the target point
   const bridgeTargetIndexRef = useRef<number | null>(null);
-  const bridgeHoverOkRef = useRef(false);
   const bridgeDragStartedRef = useRef(false);
 
   // Throttle tooltip DOM updates during native drag
@@ -507,7 +506,6 @@ export function useGraph(
   // For threshold and stable mouseup
   const bridgeStartClientRef = useRef<[number, number] | null>(null);
   const bridgeLastClientRef = useRef<[number, number] | null>(null);
-  const bridgeMovedRef = useRef(false);
 
 
   // Node screen position at start (client coords)
@@ -521,7 +519,6 @@ export function useGraph(
 
     bridgeStartClientRef.current = null;
     bridgeLastClientRef.current = null;
-    bridgeMovedRef.current = false;
 
     bridgeDragStartedRef.current = false;
     bridgeNodeClientRef.current = null;
@@ -544,7 +541,6 @@ export function useGraph(
 
       bridgeTargetIndexRef.current = index;
       bridgeDragStartedRef.current = false;
-      bridgeMovedRef.current = false;
 
       bridgeStartClientRef.current = [e.clientX, e.clientY];
       bridgeLastClientRef.current = [e.clientX, e.clientY];
@@ -618,7 +614,6 @@ export function useGraph(
           return; // still a click, not a drag
         }
 
-        bridgeMovedRef.current = true;
         startNativeDragIfNeeded(canvas);
       }
 
@@ -717,11 +712,6 @@ export function useGraph(
       },
 
       onPointMouseOver: (index, pointPos) => {
-        // Hover confirmation for tooltip-drag handshake
-        if (bridgeTargetIndexRef.current != null && index === bridgeTargetIndexRef.current) {
-          bridgeHoverOkRef.current = true;
-        }
-
         const g = graphInstance.current;
         const el = graphRef.current;
         if (!g || !el) return;
