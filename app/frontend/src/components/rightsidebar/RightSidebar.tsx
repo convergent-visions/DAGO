@@ -1,11 +1,11 @@
-import React, { useEffect, useRef, useState } from "react";
+import React from "react";
 import TabNavigation from "./TabNavigation";
 import { NodeInfoProps } from "../leftsidebar/NodeInfo";
 import { useFavorites } from "../../hooks/useFavorites";
 import { SearchPanel } from "./SearchPanel";
 import { FavoritesPanel } from "./FavoritesPanel";
 import CommentsPanel from "./CommentsPanel";
-import { clamp } from "../../utils/math";
+import { useResizableSidebar } from "../../hooks/useResizableSidebar";
 
 type TabKey = "search" | "favorites" | "comments";
 
@@ -49,40 +49,15 @@ const RightSidebar: React.FC<RightSidebarProps> = ({
 }) => {
   const { favorites: favoriteIndices = [] } = useFavorites();
 
-  const [width, setWidth] = useState<number>(expanded ? DEFAULT_W : COLLAPSED_W);
-  const [isResizing, setIsResizing] = useState(false);
-
-  const lastExpandedWidthRef = useRef<number>(DEFAULT_W);
-  const startXRef = useRef(0);
-  const startWRef = useRef(0);
-
-  // load saved width
-  useEffect(() => {
-    const saved = localStorage.getItem(RS_KEY);
-    if (saved) {
-      const w = clamp(Number(saved), MIN_W, MAX_W);
-      lastExpandedWidthRef.current = w;
-      if (expanded) setWidth(w);
-    } else {
-      lastExpandedWidthRef.current = DEFAULT_W;
-      if (expanded) setWidth(DEFAULT_W);
-    }
-  }, []);
-
-  // when expanded changes, set width accordingly
-  useEffect(() => {
-    if (expanded) {
-      setWidth(clamp(lastExpandedWidthRef.current, MIN_W, MAX_W));
-    } else {
-      setWidth(COLLAPSED_W);
-    }
-  }, [expanded]);
-
-  // persist width
-  useEffect(() => {
-    if (!expanded) return;
-    localStorage.setItem(RS_KEY, String(width));
-  }, [width, expanded]);
+  const { width, isResizing, startResize } = useResizableSidebar({
+    expanded,
+    side: "right",
+    collapsedWidth: COLLAPSED_W,
+    minWidth: MIN_W,
+    maxWidth: MAX_W,
+    defaultWidth: DEFAULT_W,
+    storageKey: RS_KEY,
+  });
 
   const handleTabClick = React.useCallback(
     (tab: TabKey) => {
@@ -96,40 +71,6 @@ const RightSidebar: React.FC<RightSidebarProps> = ({
     },
     [activeTab, expanded, onExpandedChange, onTabChange, onHoverResultCard]
   );
-
-  const onResizeStart = (clientX: number) => {
-    if (!expanded) return;
-    setIsResizing(true);
-    startXRef.current = clientX;
-    startWRef.current = width;
-    document.body.style.cursor = "col-resize";
-    document.body.style.userSelect = "none";
-  };
-
-  // mouse resize: Right sidebar -> dragging LEFT handle changes width inversely
-  useEffect(() => {
-    if (!isResizing) return;
-
-    const onMove = (e: MouseEvent) => {
-      const dx = e.clientX - startXRef.current;
-      const nextW = clamp(startWRef.current - dx, MIN_W, MAX_W);
-      setWidth(nextW);
-      lastExpandedWidthRef.current = nextW;
-    };
-
-    const onUp = () => {
-      setIsResizing(false);
-      document.body.style.cursor = "";
-      document.body.style.userSelect = "";
-    };
-
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
-    return () => {
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
-    };
-  }, [isResizing]);
 
   const tabPanelId = `right-panel-${activeTab}`;
   const labelledBy =
@@ -157,7 +98,7 @@ const RightSidebar: React.FC<RightSidebarProps> = ({
       {expanded && (
         <div
           className="absolute top-0 left-0 h-full w-3 cursor-col-resize"
-          onMouseDown={(e) => onResizeStart(e.clientX)}
+          onMouseDown={(e) => startResize(e.clientX)}
           role="separator"
           aria-orientation="vertical"
           aria-label="Resize sidebar"
