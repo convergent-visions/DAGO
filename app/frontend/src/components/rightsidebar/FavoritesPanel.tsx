@@ -4,7 +4,6 @@ import { NodeInfoProps } from "../leftsidebar/NodeInfo";
 
 interface FavoritesPanelProps {
   favorites: number[];
-  isLoading?: boolean;
   onSelectNode: (node: NodeInfoProps) => void;
   onHoverResultCard?: (node?: NodeInfoProps) => void;
   nodeNames?: string[] | null;
@@ -12,7 +11,6 @@ interface FavoritesPanelProps {
 
 export const FavoritesPanel: React.FC<FavoritesPanelProps> = ({
   favorites,
-  isLoading,
   onSelectNode,
   onHoverResultCard,
   nodeNames,
@@ -37,7 +35,7 @@ export const FavoritesPanel: React.FC<FavoritesPanelProps> = ({
           favorites: {favoriteNodes.length}
         </p>
 
-        {!isLoading && favoriteNodes.length === 0 && (
+        {favoriteNodes.length === 0 && (
           <div className="mt-2">
             <p className="text-sm text-gray-700 dark:text-gray-300">
               No favorites.
@@ -47,17 +45,11 @@ export const FavoritesPanel: React.FC<FavoritesPanelProps> = ({
             </p>
           </div>
         )}
-
-        {isLoading && (
-          <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">
-            Loading favorites…
-          </p>
-        )}
       </div>
 
       {/* CONTENT */}
       <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3">
-        {!isLoading && favoriteNodes.length > 0 && (
+        {favoriteNodes.length > 0 && (
           <ResultsList
             type="favorites"
             items={favoriteNodes}
