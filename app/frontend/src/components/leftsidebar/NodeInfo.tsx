@@ -26,7 +26,9 @@ const HIDDEN_KEYS = new Set(["index", "compact", "compactFieldsLimit"]);
 const NodeInfo: React.FC<NodeInfoProps> = (props) => {
   const {
     name,
-    isFavorite: isFavoriteProp,
+    // Destructured only to keep it out of rawProps, so a node payload carrying
+    // isFavorite does not get rendered as a data row. The store decides.
+    isFavorite: _isFavoriteProp,
     onAddComment,
     onToggleFavorite,
     compact = false,
@@ -41,11 +43,10 @@ const NodeInfo: React.FC<NodeInfoProps> = (props) => {
   const [showAll, setShowAll] = useState(!compact);
   const copiedTimerRef = useRef<number | null>(null);
 
-  const { isFavorite: isFavHook, toggleFavorite, isLoading, isSaving } = useFavorites();
+  const { isFavorite: isFavHook, toggleFavorite } = useFavorites();
   const { addComment } = useComments();
 
-  const fav =
-    nodeIndex !== undefined ? isFavHook(nodeIndex) : isLoading ? !!isFavoriteProp : false;
+  const fav = nodeIndex !== undefined ? isFavHook(nodeIndex) : false;
 
   useEffect(() => {
     return () => {
@@ -256,7 +257,7 @@ const NodeInfo: React.FC<NodeInfoProps> = (props) => {
           <button
             type="button"
             onClick={handleToggleFav}
-            disabled={isSaving || nodeIndex === undefined}
+            disabled={nodeIndex === undefined}
             className={`
               shrink-0 ${compactView ? "p-1.5" : "p-2"} rounded-md transition
               focus:outline-none focus:ring-2
@@ -271,12 +272,11 @@ const NodeInfo: React.FC<NodeInfoProps> = (props) => {
                   ? "dark:text-yellow-400 dark:hover:bg-yellow-400/10"
                   : "dark:text-gray-300 dark:hover:bg-white/10 dark:hover:text-white"
               }
-              ${isSaving || nodeIndex === undefined ? "opacity-60 cursor-not-allowed" : ""}
+              ${nodeIndex === undefined ? "opacity-60 cursor-not-allowed" : ""}
             `}
             title={fav ? "Remove from favorites" : "Add to favorites"}
             aria-label={fav ? "Remove from favorites" : "Add to favorites"}
             aria-pressed={fav}
-            aria-busy={isSaving}
           >
             <Star
               size={compactView ? 16 : 18}

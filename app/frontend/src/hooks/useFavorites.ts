@@ -2,9 +2,6 @@ import { create } from "zustand";
 
 type FavoritesState = {
   favorites: number[];
-  isLoading: boolean;
-  isSaving: boolean;
-  error: string | null;
 
   setFavoritesFromGraph: (indices: number[]) => void;
   clearFavorites: () => void;
@@ -14,19 +11,16 @@ type FavoritesState = {
 
 export const useFavorites = create<FavoritesState>((set, get) => ({
   favorites: [],
-  isLoading: false,
-  isSaving: false,
-  error: null,
 
   setFavoritesFromGraph: (indices) => {
     const unique = Array.from(
       new Set((indices ?? []).filter((i) => Number.isInteger(i) && i >= 0))
     );
-    set({ favorites: unique, error: null });
+    set({ favorites: unique });
   },
 
   clearFavorites: () => {
-    set({ favorites: [], error: null });
+    set({ favorites: [] });
   },
 
   toggleFavorite: (index) => {
@@ -37,7 +31,7 @@ export const useFavorites = create<FavoritesState>((set, get) => ({
       if (s.has(index)) s.delete(index);
       else s.add(index);
 
-      return { favorites: Array.from(s), error: null };
+      return { favorites: Array.from(s) };
     });
   },
 
