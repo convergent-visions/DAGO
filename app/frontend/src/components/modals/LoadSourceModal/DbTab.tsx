@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from "react";
 import { Database, Lock } from "lucide-react";
 import GroupsList from "./GroupsList";
+import type { GroupInfo } from "../../../graph/api/groups";
 
 interface DbTabProps {
-  groups: any[];
+  groups: GroupInfo[];
   loading: boolean;
   error: string | null;
   onRefreshGroups: () => void;

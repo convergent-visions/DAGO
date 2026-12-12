@@ -1,7 +1,4 @@
-export interface GroupInfo {
-  group_name: string;
-  created_at?: string;
-}
+import type { GroupInfo } from "../../../graph/api/groups";
 
 export interface LoadSourceModalProps {
   open: boolean;
