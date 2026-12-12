@@ -4,7 +4,7 @@ import { initialPointPositions, initialLinks } from "./demo-graph";
 
 import { AppContext } from "./context/AppContext";
 
-import type { AnalysisResult, GraphNode } from "./graph/types";
+import type { AnalysisResult, GraphConfig, GraphNode } from "./graph/types";
 import { isUserAbort } from "./utils/errors";
 import AnalysisPanel from "./components/analysispanel/AnalysisPanel";
 import LeftSidebar from "./components/leftsidebar/LeftSidebar";
@@ -22,7 +22,6 @@ import WelcomeScreen from "./WelcomeScreen";
 import { useFavorites } from "./hooks/useFavorites";
 import { useComments } from "./hooks/useComments";
 
-import type { GraphColors } from "./graph/types";
 import {
   DEFAULT_GRAPH_COLORS,
   DEFAULT_MASKED_LINK_OPACITY,
@@ -39,13 +38,6 @@ import type { LayoutType, LayoutOverrides } from "./graph/api/graphs";
 import AppToastModal from "./components/modals/AppToastModal";
 import { useAppToast } from "./hooks/useAppToast";
 import { clamp01 } from "./utils/math";
-
-type GraphConfig = {
-  pointSize: number;
-  colors: GraphColors;
-  maskedPointOpacity: number;
-  maskedLinkOpacity: number;
-};
 
 export default function MainApp() {
   const appContext = useContext(AppContext);

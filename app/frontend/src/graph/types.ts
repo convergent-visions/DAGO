@@ -15,6 +15,19 @@ export type GraphColors = {
 /** A colour in the 0..1-per-channel form Cosmos expects, not 0..255. */
 export type RGBA = [number, number, number, number];
 
+/**
+ * How the graph is drawn: point size, palette and how far masked points and
+ * links fade when focus mode dims everything off the chosen path.
+ *
+ * Both MainApp and useGraphLoader held their own identical copy of this type.
+ */
+export type GraphConfig = {
+  pointSize: number;
+  colors: GraphColors;
+  maskedPointOpacity: number;
+  maskedLinkOpacity: number;
+};
+
 /** Min/avg/median/max for one degree direction, as the analysis endpoint reports it. */
 export type DegreeStats = { min: number; avg: number; median?: number; max: number };
 

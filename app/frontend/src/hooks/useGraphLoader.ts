@@ -4,7 +4,7 @@ import { errMessage } from "../utils/errors";
 import { useGraphGroups } from "./useGraphGroups";
 import { useGraphExport } from "./useGraphExport";
 import type { GraphNode } from "../graph/types";
-import type { GraphColors } from "../graph/types";
+import type { GraphConfig } from "../graph/types";
 import {
   getGraphsInGroup,
   deleteGraphFromGroup,
@@ -23,13 +23,6 @@ import {
   type GraphProgressEvent,
   type SaveGraphBody,
 } from "../graph/api/graphs";
-
-type GraphConfig = {
-  pointSize: number;
-  colors: GraphColors;
-  maskedPointOpacity: number;
-  maskedLinkOpacity: number;
-};
 
 export function useGraphLoader(params: {
   // state setters from MainApp
