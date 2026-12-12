@@ -31,6 +31,12 @@ type UseGraphInitialConfig = {
   maskedLinkOpacity?: number;
 };
 
+/** How far the pointer must move before the tooltip hand-off starts a drag. */
+const DRAG_START_THRESHOLD_PX = 3;
+
+/** The same threshold squared, so the drag check can skip a square root. */
+const DRAG_START_THRESHOLD_PX2 = DRAG_START_THRESHOLD_PX * DRAG_START_THRESHOLD_PX;
+
 export function useGraph(
   graphRef: React.RefObject<HTMLDivElement | null>,
   pointPositions: Float32Array,
@@ -498,10 +504,6 @@ export function useGraph(
  /* -------------------------------------------------------------------------- */
 /* Tooltip -> Cosmos native drag bridge (start on 2-3px move)                  */
 /* -------------------------------------------------------------------------- */
-
-  // How far the pointer must move before we start the drag (px)
-  const DRAG_START_THRESHOLD_PX = 3;
-  const DRAG_START_THRESHOLD_PX2 = DRAG_START_THRESHOLD_PX * DRAG_START_THRESHOLD_PX;
 
   // For threshold and stable mouseup
   const bridgeStartClientRef = useRef<[number, number] | null>(null);
