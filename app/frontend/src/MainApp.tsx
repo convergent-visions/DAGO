@@ -103,6 +103,32 @@ export default function MainApp() {
   const { resetGraphInteraction, fitView, selectNodeByIndex, tooltips, hoverTooltip, highlightSearchResults, highlightResultHover, startDragFromTooltip, addToFocusedNodes, removeFromFocusedNodes, clearFocusedNodes } =
     useGraph(graphRef, pointPositions, links, setSelectedNode, graphConfig, nodeNames || undefined, focusMode, focusedNodeIndices, setFocusedNodeIndices, parentChildrenCacheRef, highlightPathToRoot);
 
+  /**
+   * Handlers for the search, favorites and analysis lists.
+   *
+   * Memoized on purpose: ResultCard is wrapped in React.memo and receives
+   * these four levels down. As inline arrows they were new functions on every
+   * render, so the memo never matched and every card re-rendered whenever
+   * MainApp did, which is on every zoom and drag frame.
+   *
+   * Typed to the minimal shape a caller needs, so one pair covers both the
+   * GraphNode lists and the analysis panel's NodeRef.
+   */
+  const selectNodeFromList = React.useCallback(
+    (node: { index?: number }) => selectNodeByIndex(node.index),
+    [selectNodeByIndex]
+  );
+
+  const hoverNodeFromList = React.useCallback(
+    (node?: { index?: number }) => highlightResultHover(node?.index),
+    [highlightResultHover]
+  );
+
+  const selectFocusedNode = React.useCallback(
+    (index: number) => selectNodeByIndex(index, { zoom: true }),
+    [selectNodeByIndex]
+  );
+
   // Right sidebar state
   const [sidebarExpanded, setSidebarExpanded] = useState(false);
   const [activeTab, setActiveTab] = useState<"search" | "favorites" | "comments">("search");
@@ -545,8 +571,8 @@ export default function MainApp() {
           result={analysisResult}
           onClose={() => setAnalysisResult(null)}
           nodeNames={nodeNames}
-          onSelectNode={(node) => selectNodeByIndex(node.index)}
-          onHoverResultCard={(node) => highlightResultHover(node?.index)}
+          onSelectNode={selectNodeFromList}
+          onHoverResultCard={hoverNodeFromList}
         />
       )}
 
@@ -556,7 +582,7 @@ export default function MainApp() {
           nodeNames={nodeNames}
           onRemoveNode={removeFromFocusedNodes}
           onClear={clearFocusedNodes}
-          onSelectNode={(index) => selectNodeByIndex(index, { zoom: true })}
+          onSelectNode={selectFocusedNode}
           onHoverNode={highlightResultHover}
         />
       )}
@@ -615,7 +641,7 @@ export default function MainApp() {
         <RightSidebar
           onSearch={search.handleSearch}
           results={search.results}
-          onSelectNode={(node) => selectNodeByIndex(node.index)}
+          onSelectNode={selectNodeFromList}
           error={search.error}
           expanded={sidebarExpanded}
           onExpandedChange={setSidebarExpanded}
@@ -624,7 +650,7 @@ export default function MainApp() {
           onOptionsChange={search.setSearchOptions}
           filters={search.filters}
           onRemoveFilter={search.handleRemoveFilter}
-          onHoverResultCard={(node) => highlightResultHover(node?.index)}
+          onHoverResultCard={hoverNodeFromList}
           nodeNames={nodeNames}
         />
       )}

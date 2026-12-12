@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useMemo } from "react";
 import ResultsList from "./ResultsList";
 import type { GraphNode } from "../../graph/types";
 
@@ -15,10 +15,16 @@ export const FavoritesPanel: React.FC<FavoritesPanelProps> = ({
   onHoverResultCard,
   nodeNames,
 }) => {
-  const favoriteNodes: GraphNode[] = (favorites ?? []).map((index) => ({
-    index,
-    name: nodeNames && nodeNames[index] ? nodeNames[index] : `Node ${index}`,
-  }));
+  // Memoized so the cards below keep the same node objects between renders;
+  // ResultCard is memoized and a fresh array of fresh objects defeated it.
+  const favoriteNodes: GraphNode[] = useMemo(
+    () =>
+      (favorites ?? []).map((index) => ({
+        index,
+        name: nodeNames && nodeNames[index] ? nodeNames[index] : `Node ${index}`,
+      })),
+    [favorites, nodeNames]
+  );
 
   return (
     <div className="flex h-full min-w-0 flex-col">
