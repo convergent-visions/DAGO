@@ -1,4 +1,5 @@
 import { motion, AnimatePresence } from "framer-motion";
+import { MODAL_LAYER_CLASS } from "./Modal";
 
 interface LoadingModalProps {
   open: boolean;
@@ -10,10 +11,7 @@ export default function LoadingModal({ open, message = "Loading graph..." }: Loa
     <AnimatePresence>
       {open && (
       <motion.div
-        className="
-          fixed inset-0 z-50 flex items-center justify-center backdrop-blur-sm
-          bg-black/30 dark:bg-black/60
-        "
+        className={`fixed inset-0 ${MODAL_LAYER_CLASS.loading} flex items-center justify-center backdrop-blur-sm bg-black/30 dark:bg-black/60`}
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}

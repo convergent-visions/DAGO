@@ -8,6 +8,7 @@ import type { SettingsModalProps, Theme } from "./types";
 import { cx } from "./utils";
 import ColorRow from "./ColorRow";
 import { useEscapeKey } from "../../../hooks/useEscapeKey";
+import { MODAL_LAYER_CLASS } from "../Modal";
 import {
   readStoredTheme,
   systemPrefersDark,
@@ -123,8 +124,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
   // --- PREVIEW CLASSES (NO `dark:`) ---
   const isDark = pendingTheme === "dark";
 
-  const overlayCls =
-    "fixed inset-0 z-[1000] flex items-center justify-center backdrop-blur-sm bg-black/40";
+  const overlayCls = `fixed inset-0 ${MODAL_LAYER_CLASS.dialog} flex items-center justify-center backdrop-blur-sm bg-black/40`;
 
   const cardCls = cx(
     "relative w-[min(92vw,460px)] rounded-2xl border p-6 shadow-2xl",

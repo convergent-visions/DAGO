@@ -9,13 +9,13 @@ import { useEscapeKey } from "../../hooks/useEscapeKey";
  * loading overlay is shown while the sidebars are hidden anyway. `toast` sits
  * above everything: it reports failures of the dialog underneath it.
  */
-const LAYER_CLASS = {
+export const MODAL_LAYER_CLASS = {
   loading: "z-50",
   dialog: "z-1000",
   toast: "z-2000",
 } as const;
 
-export type ModalLayer = keyof typeof LAYER_CLASS;
+export type ModalLayer = keyof typeof MODAL_LAYER_CLASS;
 
 type ModalProps = {
   /** Mounts the modal. Closing keeps it mounted until the exit animation ends. */
@@ -72,7 +72,7 @@ export function Modal({
     <AnimatePresence>
       {open && (
         <motion.div
-          className={`fixed inset-0 ${LAYER_CLASS[layer]} flex items-center justify-center backdrop-blur-sm bg-black/30 dark:bg-black/70`}
+          className={`fixed inset-0 ${MODAL_LAYER_CLASS[layer]} flex items-center justify-center backdrop-blur-sm bg-black/30 dark:bg-black/70`}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}

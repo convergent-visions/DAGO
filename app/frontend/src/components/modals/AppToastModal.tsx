@@ -1,5 +1,6 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { X, AlertTriangle, Info } from "lucide-react";
+import { MODAL_LAYER_CLASS } from "./Modal";
 
 export type ToastKind = "error" | "info";
 
@@ -21,8 +22,7 @@ const cx = (...parts: Array<string | false | null | undefined>) =>
 export default function AppToastModal({ state, onClose }: Props) {
   const isError = state.kind === "error";
 
-  const overlayCls =
-    "fixed inset-0 z-[2000] flex items-center justify-center backdrop-blur-sm bg-black/40";
+  const overlayCls = `fixed inset-0 ${MODAL_LAYER_CLASS.toast} flex items-center justify-center backdrop-blur-sm bg-black/40`;
 
   const cardCls = cx(
     "relative w-[min(92vw,520px)] rounded-2xl border p-5 shadow-2xl",
