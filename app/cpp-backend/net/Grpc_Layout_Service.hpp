@@ -32,9 +32,17 @@ public:
         m_maxRecursionDepthInGraphColouring{maxRecursionDepthInGraphColouring}, 
         m_defaultEpsilonInLayoutDrawing{defaultEpsilonInLayoutDrawing} {}
 
-    grpc::Status computeGraphLayout(grpc::ServerContext* context, const EdgeList* edgeList, GraphLayout* response);
+    /// @brief Computes a layout and returns the status of request processing.
+    grpc::Status computeGraphLayout(
+        grpc::ServerContext* context, const EdgeList* edgeList, GraphLayout* response
+    ) override;
 
 private:
+
+    /// @brief Builds the graph, applies request parameters and writes the layout response.
+    void processLayoutRequest(
+        const EdgeList& request, GraphLayout& response, const std::string& graphId
+    );
 
     void fillFileWithColourHierarchy(
         std::ofstream& outputFileStream, 

@@ -30,6 +30,7 @@ enum class layout_service_severity_level : uint8_t {
     fatal = 7
 };
 
+/// @brief Writes the severity label and returns the stream.
 inline std::ostream& operator<<(std::ostream& os, layout_service_severity_level layoutServiceSeverityLevel) {
     switch (layoutServiceSeverityLevel) {
         case layout_service_severity_level::trace_vv:
@@ -60,9 +61,8 @@ inline std::ostream& operator<<(std::ostream& os, layout_service_severity_level 
             throw std::runtime_error{
                 "Layout service severity level to str translation error: unknown severity level"
             };
-            
-        return os;
     }
+    return os;
 }
 
 layout_service_severity_level convertStrToTrivialSeverity(
