@@ -168,7 +168,7 @@ export function useGraphLoader(params: {
     window.history.replaceState(null, "", url.toString());
   }, []);
 
-  function applyLoadedGraph(
+  function applyLoadedGraphNow(
     data: LoadedGraph,
     options?: { urlHash?: string | null; fit?: boolean }
   ) {
@@ -220,6 +220,25 @@ export function useGraphLoader(params: {
     }
   }
 
+  /**
+   * Stable front door to applyLoadedGraphNow.
+   *
+   * That function closes over about twenty values which MainApp hands in as a
+   * fresh object on every render, onGraphLoaded among them, so wrapping it in
+   * useCallback here could not make it stable. Instead the newest version
+   * lives in a ref and this wrapper never changes identity, which lets the
+   * loaders below list it as a dependency and still run current code rather
+   * than whatever existed when they were memoized.
+   */
+  const applyLoadedGraphRef = React.useRef(applyLoadedGraphNow);
+  applyLoadedGraphRef.current = applyLoadedGraphNow;
+
+  const applyLoadedGraph = React.useCallback(
+    (data: LoadedGraph, options?: { urlHash?: string | null; fit?: boolean }) =>
+      applyLoadedGraphRef.current(data, options),
+    []
+  );
+
   // groups
   const fetchGroups = React.useCallback(async () => {
     try {
@@ -255,7 +274,7 @@ export function useGraphLoader(params: {
         console.error(errMessage(e, "Failed to load graph from link."));
       })
       .finally(() => setLoading(false));
-  }, []);
+  }, [applyLoadedGraph]);
 
   // load from DB (group)
   const handleLoadFromDbSubmit = React.useCallback(
@@ -303,7 +322,7 @@ export function useGraphLoader(params: {
         setLoadFromDbLoading(false);
       }
     },
-    [fitView]
+    [fitView, applyLoadedGraph]
   );
 
   const handleDeleteGraphFromDb = React.useCallback(
@@ -344,7 +363,7 @@ export function useGraphLoader(params: {
     } catch (e) {
       throw new Error(errMessage(e, "Graph not found for the given hash."));
     }
-  }, []);
+  }, [applyLoadedGraph]);
 
   // save to db (prepare base body)
   const handleSaveToDb = React.useCallback(
@@ -397,7 +416,7 @@ export function useGraphLoader(params: {
         setSaveModalLoading(false);
       }
     },
-    [currentGraphUUID]
+    [currentGraphUUID, setCurrentGraphHash]
   );
 
   // file helpers
@@ -450,7 +469,7 @@ export function useGraphLoader(params: {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [applyLoadedGraph]);
 
   const uploadFileWithNamespace = React.useCallback(
     async (file: File, namespace: string, layoutType: LayoutType) => {
@@ -480,7 +499,7 @@ export function useGraphLoader(params: {
         setLoadingMessage("Loading graph...");
       }
     },
-    []
+    [applyLoadedGraph]
   );
 
   const recomputeCurrentLayout = React.useCallback(
