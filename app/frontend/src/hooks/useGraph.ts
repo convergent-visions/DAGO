@@ -20,6 +20,7 @@ import {
   computeHoverTooltip,
 } from "../graph/tooltips/positions";
 import { createTooltipStore, type TooltipStore } from "../graph/tooltips/store";
+import { findGraphCanvas, dispatchCanvasMouseEvent } from "../graph/dom/canvas";
 import { applyGraphColors } from "../graph/render/applyColors";
 import type { GraphColors } from "../graph/types";
 
@@ -229,43 +230,6 @@ export function useGraph({
   /* -------------------------------------------------------------------------- */
   /* Helpers                                                                    */
   /* -------------------------------------------------------------------------- */
-
-  const findCanvasEl = useCallback((): HTMLCanvasElement | null => {
-    const a = graphRef.current?.querySelector("canvas") as HTMLCanvasElement | null;
-    if (a) return a;
-
-    const parent = graphRef.current?.parentElement;
-    const b = parent?.querySelector("canvas") as HTMLCanvasElement | null;
-    if (b) return b;
-
-    return document.querySelector("canvas");
-  }, [graphRef]);
-
-  const dispatchCanvasMouseEvent = useCallback(
-    (
-      canvas: HTMLCanvasElement,
-      type: "mousemove" | "mousedown" | "mouseup",
-      args: {
-        clientX: number;
-        clientY: number;
-        button?: number;
-        buttons?: number;
-      }
-    ) => {
-      const ev = new MouseEvent(type, {
-        bubbles: true,
-        cancelable: true,
-        view: window,
-        clientX: args.clientX,
-        clientY: args.clientY,
-        button: args.button ?? 0,
-        buttons: args.buttons ?? 0,
-      });
-
-      canvas.dispatchEvent(ev);
-    },
-    []
-  );
 
   const recomputeTooltipsPositions = useCallback(() => {
     const g = graphInstance.current;
@@ -560,7 +524,7 @@ export function useGraph({
   const startDragFromTooltip = useCallback(
     (index: number, e: React.PointerEvent) => {
       const g = graphInstance.current;
-      const canvas = findCanvasEl();
+      const canvas = findGraphCanvas(graphRef.current);
       if (!g || !canvas) return;
 
       e.preventDefault();
@@ -594,13 +558,14 @@ export function useGraph({
       const rect = canvas.getBoundingClientRect();
       bridgeNodeClientRef.current = [rect.left + nodeLocalX, rect.top + nodeLocalY];
 
-      // Prime hover detection a bit (no waiting). This increases odds that the first
-      // "real" drag start will attach to the node instead of panning background.
+      // Primes Cosmos hover detection so the first real drag attaches to the
+      // node instead of panning the background. The move is sent twice on
+      // purpose, not by accident: one event does not reliably latch the hover.
       const [nx, ny] = bridgeNodeClientRef.current;
       dispatchCanvasMouseEvent(canvas, "mousemove", { clientX: nx, clientY: ny, buttons: 0 });
       dispatchCanvasMouseEvent(canvas, "mousemove", { clientX: nx, clientY: ny, buttons: 0 });
     },
-    [clearBridgeState, dispatchCanvasMouseEvent, findCanvasEl]
+    [clearBridgeState, graphRef]
   );
 
   useEffect(() => {
@@ -700,7 +665,7 @@ export function useGraph({
         dragTooltipRafRef.current = null;
       }
     };
-  }, [clearBridgeState, dispatchCanvasMouseEvent, recomputeTooltipsPositions, requestTooltipsRecompute]);
+  }, [clearBridgeState, recomputeTooltipsPositions, requestTooltipsRecompute]);
   /* -------------------------------------------------------------------------- */
   /* Graph initialization                                                       */
   /* -------------------------------------------------------------------------- */
