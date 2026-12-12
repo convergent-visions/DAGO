@@ -19,12 +19,17 @@ const AnalysisPanel: React.FC<AnalysisPanelProps> = ({
   onSelectNode,
   onHoverResultCard,
 }) => {
-  const hierarchy = result?.hierarchy_levels || {};
   const basic = result?.basic;
 
+  // The empty-object fallback sits inside the memo on purpose. Hoisted, it
+  // produced a fresh {} on every render, so the dependency never matched and
+  // this memo and the one below it recomputed every time.
   const levels = React.useMemo(
-    () => Object.entries(hierarchy).sort(([a], [b]) => Number(a) - Number(b)),
-    [hierarchy]
+    () =>
+      Object.entries(result?.hierarchy_levels ?? {}).sort(
+        ([a], [b]) => Number(a) - Number(b)
+      ),
+    [result?.hierarchy_levels]
   );
 
   const totalNodesFromLevels = React.useMemo(
