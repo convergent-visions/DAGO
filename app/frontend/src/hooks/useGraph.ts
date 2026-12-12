@@ -10,7 +10,7 @@ import {
 import { Graph, GraphConfigInterface } from "@cosmograph/cosmos";
 import type { GraphNode } from "../graph/types";
 import { AppContext } from "../context/AppContext";
-import { DEFAULT_GRAPH_COLORS } from "../graph/config";
+import { useRenderConfig, type RenderConfigInput } from "./useRenderConfig";
 
 import { fetchNodeData } from "../graph/api/node";
 import { sleep } from "../graph/utils/time";
@@ -22,14 +22,9 @@ import {
 import { createTooltipStore, type TooltipStore } from "../graph/tooltips/store";
 import { findGraphCanvas, dispatchCanvasMouseEvent } from "../graph/dom/canvas";
 import { applyGraphColors } from "../graph/render/applyColors";
-import type { GraphColors } from "../graph/types";
 
-type UseGraphInitialConfig = {
-  pointSize?: number;
-  colors?: GraphColors;
-  maskedPointOpacity?: number;
-  maskedLinkOpacity?: number;
-};
+/** Re-exported shape of the render config, owned by useRenderConfig. */
+type UseGraphInitialConfig = RenderConfigInput;
 
 /** How far the pointer must move before the tooltip hand-off starts a drag. */
 const DRAG_START_THRESHOLD_PX = 3;
@@ -114,12 +109,9 @@ export function useGraph({
   const currentGraphUUID = appContext?.currentGraphUUID;
   const currentGraphUUIDRef = useRef<string | null>(currentGraphUUID ?? null);
 
-  const colorsRef = useRef<GraphColors>(
-    initialConfig?.colors ?? DEFAULT_GRAPH_COLORS
-  );
-  const sizeRef = useRef<number>(initialConfig?.pointSize ?? 1);
-  const maskedPointOpacityRef = useRef<number>(initialConfig?.maskedPointOpacity ?? 0.2);
-  const maskedLinkOpacityRef = useRef<number>(initialConfig?.maskedLinkOpacity ?? 0.2);
+  // Palette, point size and the masked opacities, with their four refs private
+  // to the hook that owns them.
+  const { getRenderConfig } = useRenderConfig(initialConfig);
 
   const getName = useCallback(
     (idx: number) => namesCacheRef.current.get(idx) ?? `Node ${idx}`,
@@ -147,22 +139,6 @@ export function useGraph({
   /* -------------------------------------------------------------------------- */
   /* Ref synchronization                                                        */
   /* -------------------------------------------------------------------------- */
-
-  useEffect(() => {
-    colorsRef.current = initialConfig?.colors ?? DEFAULT_GRAPH_COLORS;
-  }, [initialConfig?.colors]);
-
-  useEffect(() => {
-    sizeRef.current = initialConfig?.pointSize ?? 1;
-  }, [initialConfig?.pointSize]);
-
-  useEffect(() => {
-    maskedPointOpacityRef.current = initialConfig?.maskedPointOpacity ?? 0.2;
-  }, [initialConfig?.maskedPointOpacity]);
-
-  useEffect(() => {
-    maskedLinkOpacityRef.current = initialConfig?.maskedLinkOpacity ?? 0.2;
-  }, [initialConfig?.maskedLinkOpacity]);
 
   useEffect(() => {
     focusModeRef.current = focusMode ?? "off";
@@ -303,8 +279,7 @@ export function useGraph({
       highlightedIndicesRef.current = applyGraphColors({
         g,
         links: linksRef.current,
-        colors: colorsRef.current,
-        size: sizeRef.current,
+        ...getRenderConfig(),
         selectedIndices,
         parents,
         children,
@@ -312,11 +287,8 @@ export function useGraph({
         hoveredCardIndex: hoveredCardIndexRef.current,
         focusMode: focusModeRef.current,
         focusedNodeIndices: focusedNodeIndicesRef.current,
-        maskedPointOpacity: maskedPointOpacityRef.current,
-        maskedLinkOpacity: maskedLinkOpacityRef.current,
         focusPathNodeIndices: focusPathNodeIndicesRef.current,
         focusPathEdgeIndices: focusPathEdgeIndicesRef.current,
-
       });
 
       const hoverIdx = hoverIndexRef.current;
@@ -347,7 +319,7 @@ export function useGraph({
         recomputeTooltipsPositions();
       }
     },
-    [recomputeTooltipsPositions, tooltipStore]
+    [getRenderConfig, recomputeTooltipsPositions, tooltipStore]
   );
 
   // Trigger color re-application when focused nodes or focus mode changes
@@ -675,7 +647,7 @@ export function useGraph({
 
     const config: GraphConfigInterface = {
       spaceSize: 8192,
-      backgroundColor: colorsRef.current.background,
+      backgroundColor: getRenderConfig().colors.background,
       pointSize: initialConfig?.pointSize ?? 1,
       pointGreyoutOpacity: 0.1,
       linkWidth: 0.8,
@@ -807,12 +779,12 @@ export function useGraph({
 
     g.setConfig({
       pointSize: initialConfig?.pointSize ?? 1,
-      backgroundColor: colorsRef.current.background,
+      backgroundColor: getRenderConfig().colors.background,
       enableZoom: true,
     });
 
     g.render();
-  }, [initialConfig?.pointSize, initialConfig?.colors?.background]);
+  }, [getRenderConfig, initialConfig?.pointSize, initialConfig?.colors?.background]);
 
   /* -------------------------------------------------------------------------- */
   /* Data updates                                                               */
