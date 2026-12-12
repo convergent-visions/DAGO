@@ -5,7 +5,7 @@ import { DEFAULT_GRAPH_COLORS } from "../../../graph/config";
 import type { GraphColors } from "../../../graph/types";
 
 import type { SettingsModalProps, Theme } from "./types";
-import { cx } from "./utils";
+import { cx } from "../../../utils/classNames";
 import ColorRow from "./ColorRow";
 import { useEscapeKey } from "../../../hooks/useEscapeKey";
 import { MODAL_LAYER_CLASS } from "../Modal";

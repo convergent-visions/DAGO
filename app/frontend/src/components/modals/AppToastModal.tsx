@@ -2,14 +2,12 @@ import { AnimatePresence, motion } from "framer-motion";
 import { X, AlertTriangle, Info } from "lucide-react";
 import { MODAL_LAYER_CLASS } from "./Modal";
 import type { ToastState } from "../../hooks/useAppToast";
+import { cx } from "../../utils/classNames";
 
 type Props = {
   state: ToastState;
   onClose: () => void;
 };
-
-const cx = (...parts: Array<string | false | null | undefined>) =>
-  parts.filter(Boolean).join(" ");
 
 /**
  * Centred dialog for a single error or informational message.
