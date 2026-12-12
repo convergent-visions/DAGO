@@ -139,7 +139,8 @@ export function useGraph({
   const bridgeDragStartedRef = useRef(false);
 
   // Throttle tooltip DOM updates during native drag
-  const dragTooltipRafRef = useRef<number | null>(null);
+  /** Pending animation frame for the tooltip recompute, owned by the two functions below. */
+  const tooltipsRecomputeRafRef = useRef<number | null>(null);
 
   /* -------------------------------------------------------------------------- */
   /* Ref synchronization                                                        */
@@ -187,13 +188,32 @@ export function useGraph({
     );
   }, [getFocusState, graphRef, getName, tooltipStore]);
 
+  /**
+   * Coalesces recompute requests to one per animation frame. Pointer moves and
+   * zoom events both fire faster than frames.
+   */
   const requestTooltipsRecompute = useCallback(() => {
-    if (dragTooltipRafRef.current != null) return;
-    dragTooltipRafRef.current = window.requestAnimationFrame(() => {
-      dragTooltipRafRef.current = null;
+    if (tooltipsRecomputeRafRef.current != null) return;
+    tooltipsRecomputeRafRef.current = window.requestAnimationFrame(() => {
+      tooltipsRecomputeRafRef.current = null;
       recomputeTooltipsPositions();
     });
   }, [recomputeTooltipsPositions]);
+
+  /**
+   * Drops a frame that has been scheduled but not run, for teardown.
+   *
+   * This exists so that nothing outside the scheduler touches the handle. The
+   * drag bridge used to cancel the frame itself, which made the handle shared
+   * state between two features and was the one thing blocking the bridge from
+   * moving into its own hook.
+   */
+  const cancelTooltipsRecompute = useCallback(() => {
+    if (tooltipsRecomputeRafRef.current != null) {
+      cancelAnimationFrame(tooltipsRecomputeRafRef.current);
+      tooltipsRecomputeRafRef.current = null;
+    }
+  }, []);
 
   const updateHoverTooltipPosition = useCallback(
     (index: number, pointPos?: [number, number]) => {
@@ -587,12 +607,14 @@ export function useGraph({
       window.removeEventListener("pointerup", onUp, { capture: true });
       window.removeEventListener("pointercancel", onUp, { capture: true });
 
-      if (dragTooltipRafRef.current != null) {
-        cancelAnimationFrame(dragTooltipRafRef.current);
-        dragTooltipRafRef.current = null;
-      }
+      cancelTooltipsRecompute();
     };
-  }, [clearBridgeState, recomputeTooltipsPositions, requestTooltipsRecompute]);
+  }, [
+    cancelTooltipsRecompute,
+    clearBridgeState,
+    recomputeTooltipsPositions,
+    requestTooltipsRecompute,
+  ]);
   /* -------------------------------------------------------------------------- */
   /* Graph initialization                                                       */
   /* -------------------------------------------------------------------------- */
