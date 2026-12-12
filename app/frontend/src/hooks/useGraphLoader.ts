@@ -155,11 +155,11 @@ export function useGraphLoader(params: {
   const [categories, setCategories] = React.useState<string[] | null>(null);
   const [currentCategory, setCurrentCategory] = React.useState<string | null>(null);
 
-  const setGraphHashInUrl = (hash: string) => {
+  const setGraphHashInUrl = React.useCallback((hash: string) => {
     const url = new URL(window.location.href);
     url.searchParams.set("g", hash);
     window.history.replaceState(null, "", url.toString());
-  };
+  }, []);
 
   const clearHashInUrl = React.useCallback(() => {
     const url = new URL(window.location.href);
@@ -168,75 +168,83 @@ export function useGraphLoader(params: {
     window.history.replaceState(null, "", url.toString());
   }, []);
 
-  function applyLoadedGraphNow(
-    data: LoadedGraph,
-    options?: { urlHash?: string | null; fit?: boolean }
-  ) {
-    setCurrentGraphUUID(data.uuid);
-    setCurrentGraphHash(data.graph_hash ?? null);
-
-    setPointPositions(new Float32Array(data.canvas_positions));
-    setInitialLayout(new Float32Array(data.canvas_positions));
-    setLinks(new Float32Array(data.links));
-    setSelectedNode(null);
-
-    setNodeNames(data.names ? data.names : null);
-    setCategories(data.categories ?? null);
-    setCurrentCategory(data.current_category ?? null);
-    setLayoutOverrides(data.layout_overrides ?? {});
-
-    setGraphConfig((prev) => ({
-      ...prev,
-      pointSize: data.config?.point_size ?? prev.pointSize,
-    }));
-
-    // favorites/comments from graph
-    if (data.config) {
-      if (Array.isArray(data.config.favorites)) setFavoritesFromGraph(data.config.favorites);
-      else clearFavorites();
-
-      if (Array.isArray(data.config.comments)) setCommentsFromGraph(data.config.comments);
-      else setCommentsFromGraph([]);
-    } else {
-      clearFavorites();
-      setCommentsFromGraph([]);
-    }
-
-    const loadedFavs = Array.isArray(data.config?.favorites) ? data.config!.favorites! : [];
-    const loadedComments = Array.isArray(data.config?.comments) ? data.config!.comments! : [];
-
-    setPrevFromLoaded(loadedFavs, loadedComments);
-    markSyncInitialized(Boolean(data.graph_hash));
-
-    if (options?.urlHash) setGraphHashInUrl(options.urlHash);
-    else clearHashInUrl();
-
-    if (options?.fit) setTimeout(() => fitView(), 100);
-    // notify caller that a graph has been loaded
-    try {
-      onGraphLoaded?.();
-    } catch {
-      // ignore
-    }
-  }
-
   /**
-   * Stable front door to applyLoadedGraphNow.
+   * Pushes a freshly loaded graph into every piece of state that describes it,
+   * then tells the caller a graph arrived.
    *
-   * That function closes over about twenty values which MainApp hands in as a
-   * fresh object on every render, onGraphLoaded among them, so wrapping it in
-   * useCallback here could not make it stable. Instead the newest version
-   * lives in a ref and this wrapper never changes identity, which lets the
-   * loaders below list it as a dependency and still run current code rather
-   * than whatever existed when they were memoized.
+   * Memoized so the loaders below can depend on it and keep their own
+   * identities. That works only because every value it closes over is stable:
+   * the setters are useState setters or zustand actions, and MainApp passes
+   * onGraphLoaded as a useCallback.
    */
-  const applyLoadedGraphRef = React.useRef(applyLoadedGraphNow);
-  applyLoadedGraphRef.current = applyLoadedGraphNow;
-
   const applyLoadedGraph = React.useCallback(
-    (data: LoadedGraph, options?: { urlHash?: string | null; fit?: boolean }) =>
-      applyLoadedGraphRef.current(data, options),
-    []
+    (data: LoadedGraph, options?: { urlHash?: string | null; fit?: boolean }) => {
+      setCurrentGraphUUID(data.uuid);
+      setCurrentGraphHash(data.graph_hash ?? null);
+
+      setPointPositions(new Float32Array(data.canvas_positions));
+      setInitialLayout(new Float32Array(data.canvas_positions));
+      setLinks(new Float32Array(data.links));
+      setSelectedNode(null);
+
+      setNodeNames(data.names ? data.names : null);
+      setCategories(data.categories ?? null);
+      setCurrentCategory(data.current_category ?? null);
+      setLayoutOverrides(data.layout_overrides ?? {});
+
+      setGraphConfig((prev) => ({
+        ...prev,
+        pointSize: data.config?.point_size ?? prev.pointSize,
+      }));
+
+      // favorites/comments from graph
+      if (data.config) {
+        if (Array.isArray(data.config.favorites)) setFavoritesFromGraph(data.config.favorites);
+        else clearFavorites();
+
+        if (Array.isArray(data.config.comments)) setCommentsFromGraph(data.config.comments);
+        else setCommentsFromGraph([]);
+      } else {
+        clearFavorites();
+        setCommentsFromGraph([]);
+      }
+
+      const loadedFavs = Array.isArray(data.config?.favorites) ? data.config!.favorites! : [];
+      const loadedComments = Array.isArray(data.config?.comments) ? data.config!.comments! : [];
+
+      setPrevFromLoaded(loadedFavs, loadedComments);
+      markSyncInitialized(Boolean(data.graph_hash));
+
+      if (options?.urlHash) setGraphHashInUrl(options.urlHash);
+      else clearHashInUrl();
+
+      if (options?.fit) setTimeout(() => fitView(), 100);
+      // notify caller that a graph has been loaded
+      try {
+        onGraphLoaded?.();
+      } catch {
+        // ignore
+      }
+    },
+    [
+      setCurrentGraphUUID,
+      setCurrentGraphHash,
+      setPointPositions,
+      setInitialLayout,
+      setLinks,
+      setSelectedNode,
+      setNodeNames,
+      setGraphConfig,
+      setFavoritesFromGraph,
+      clearFavorites,
+      setCommentsFromGraph,
+      setPrevFromLoaded,
+      markSyncInitialized,
+      setGraphHashInUrl,
+      clearHashInUrl,
+      fitView,
+      onGraphLoaded,
+    ]
   );
 
   // groups
@@ -416,7 +424,7 @@ export function useGraphLoader(params: {
         setSaveModalLoading(false);
       }
     },
-    [currentGraphUUID, setCurrentGraphHash]
+    [currentGraphUUID, setCurrentGraphHash, setGraphHashInUrl]
   );
 
   // file helpers

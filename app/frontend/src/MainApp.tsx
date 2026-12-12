@@ -109,6 +109,7 @@ export default function MainApp() {
 
   // Search
   const search = useSearch(currentGraphUUID);
+  const { resetSearch } = search;
 
   // Highlight search results in graph
   React.useEffect(() => {
@@ -124,6 +125,21 @@ export default function MainApp() {
   });
 
   // Loader / saver
+  /**
+   * Clears everything tied to the previous graph after a new one loads.
+   *
+   * Memoized because useGraphLoader builds applyLoadedGraph from it: as an
+   * inline arrow it was the only value in that hook's params which changed
+   * identity on every render.
+   */
+  const handleGraphLoaded = React.useCallback(() => {
+    analysisRequestRef.current += 1;
+    resetGraphInteraction();
+    resetSearch();
+    setFocusMode("off");
+    setAnalysisResult(null);
+  }, [resetGraphInteraction, resetSearch]);
+
   const loader = useGraphLoader({
     setCurrentGraphUUID,
     setCurrentGraphHash,
@@ -149,13 +165,7 @@ export default function MainApp() {
 
     currentGraphUUID,
     currentGraphHash,
-    onGraphLoaded: () => {
-      analysisRequestRef.current += 1;
-      resetGraphInteraction();
-      search.resetSearch();
-      setFocusMode("off");
-      setAnalysisResult(null);
-    },
+    onGraphLoaded: handleGraphLoaded,
   });
 
   const toast = useAppToast();
