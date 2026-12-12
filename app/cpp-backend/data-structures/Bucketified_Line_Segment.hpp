@@ -1,7 +1,12 @@
 #ifndef DATA_STRUCTURES__BUCKETIFIED_LINE_SEGMENT_H
 #define DATA_STRUCTURES__BUCKETIFIED_LINE_SEGMENT_H
 
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <type_traits>
 #include <unordered_set>
+#include <vector>
 
 #include "Sparse_Array.hpp"
 #include "../utils/traits.h"
@@ -10,17 +15,18 @@ namespace data_structures {
 
 using size_t = std::size_t;
 
+/// @brief Indexes elements by bucket and reads their positions from a backing container.
 template <typename T, typename LocationContainer, typename LocationContainerIndex>
 class BucketifiedLineSegment {
 
     static_assert(
         utils::is_first_type_convertible_to_second_v<T, LocationContainerIndex>
         && utils::supports_element_finding_v<
-            utils::extract_referenced_type_t<std::remove_pointer_t<LocationContainer>>, 
+            utils::extract_referenced_type_t<std::remove_pointer_t<LocationContainer>>,
             LocationContainerIndex
         >
         && utils::supports_square_bracket_assignment_v<
-            utils::extract_referenced_type_t<std::remove_pointer_t<LocationContainer>>, 
+            utils::extract_referenced_type_t<std::remove_pointer_t<LocationContainer>>,
             LocationContainerIndex
         >
         && utils::does_square_bracket_assignment_return_A_v<
@@ -31,63 +37,76 @@ class BucketifiedLineSegment {
 
 public:
 
-    BucketifiedLineSegment(double low, double high, size_t bucketCount, LocationContainer locationContainer) :
-        m_low{low}, m_high{high}, m_bucketCount{bucketCount}, 
-        m_bucketWidth{(high-low) / m_bucketCount}, 
-        m_buckets{bucketCount, std::unordered_set<T>()}, m_locationContainer{locationContainer} {}
+    /// @brief Creates an index with a positive bucket count over the given bounds.
+    BucketifiedLineSegment(double low, double high, size_t bucketCount, LocationContainer locationContainer)
+        : m_low{low},
+          m_high{high},
+          m_bucketCount{bucketCount},
+          m_bucketWidth{(high - low) / bucketCount},
+          m_buckets{bucketCount, std::unordered_set<T>{}},
+          m_locationContainer{locationContainer} {}
 
-    void emplaceNewElement(const T& t, double tPosition) {
-        size_t bucketForT = findBucketIndexForPosition(tPosition);
-        m_buckets[bucketForT].emplace(t);
-        updateTPositionInLocationContainer(t, tPosition);
-    }    
+    /// @brief Registers an element in the bucket for the given position.
+    /// @details The backing position is written for pointer and reference-wrapper storage.
+    void emplaceNewElement(const T& element, double position) {
+        size_t bucketIndex = findBucketIndexForPosition(position);
+        m_buckets[bucketIndex].emplace(element);
+        updatePosition(element, position);
+    }
 
-    void moveElementToNewPosition(const T& t, double tNewPosition) {
-        size_t currentBucketForT = findCurrentBucketForElement(t);
-        size_t newBucketForT = findBucketIndexForPosition(tNewPosition);
-        if (currentBucketForT != newBucketForT) {
-            m_buckets[currentBucketForT].erase(t);
-            m_buckets[newBucketForT].emplace(t);
+    /// @brief Updates an indexed element's bucket membership for the new position.
+    /// @details The backing position is written for pointer and reference-wrapper storage.
+    void moveElementToNewPosition(const T& element, double newPosition) {
+        size_t currentBucketIndex = findCurrentBucketForElement(element);
+        size_t newBucketIndex = findBucketIndexForPosition(newPosition);
+        if (currentBucketIndex != newBucketIndex) {
+            m_buckets[currentBucketIndex].erase(element);
+            m_buckets[newBucketIndex].emplace(element);
         }
-        updateTPositionInLocationContainer(t, tNewPosition);
+        updatePosition(element, newPosition);
     }
 
-    void moveElementByDistance(const T& t, double mDistance) {
-        moveElementToNewPosition(t, findCurrentPositionForElement(t) + mDistance);
+    /// @brief Moves an indexed element by a signed distance.
+    void moveElementByDistance(const T& element, double distance) {
+        moveElementToNewPosition(element, findCurrentPositionForElement(element) + distance);
     }
 
-    void removeElement(const T& t) {
-        size_t bucketForT = findBucketIndexForPosition(t);
-        m_buckets[bucketForT].erase(t);
+    /// @brief Erases an element from the bucket selected using its identifier as a position.
+    void removeElement(const T& element) {
+        size_t bucketIndex = findBucketIndexForPosition(element);
+        m_buckets[bucketIndex].erase(element);
     }
 
+    /// @brief Collects elements from the buckets covered by the query.
+    /// @details The first bucket is filtered by the lower bound. The upper bound
+    /// is checked only when the last bucket differs from the first.
     std::vector<T> getElementsBetween(double intervalBegin, double intervalEnd) const {
-        size_t intervalBeginBucketIndex = findBucketIndexForPosition(intervalBegin);
-        size_t intervalEndBucketIndex = findBucketIndexForPosition(intervalEnd);
+        size_t firstBucketIndex = findBucketIndexForPosition(intervalBegin);
+        size_t lastBucketIndex = findBucketIndexForPosition(intervalEnd);
         std::vector<T> elementsInInterval;
 
-        auto& beginBucketSet = m_buckets[intervalBeginBucketIndex];
-        for (const T& t : beginBucketSet) {
-            if (findCurrentPositionForElement(t) >= intervalBegin) {
-                elementsInInterval.emplace_back(t);
+        const auto& firstBucket = m_buckets[firstBucketIndex];
+        for (const T& element : firstBucket) {
+            if (findCurrentPositionForElement(element) >= intervalBegin) {
+                elementsInInterval.emplace_back(element);
             }
         }
 
-        for (size_t i=intervalBeginBucketIndex+1; i<intervalEndBucketIndex; ++i) {
-            auto& bucketSetI = m_buckets[i];
-            for (const T& t : bucketSetI) {
-                elementsInInterval.emplace_back(t);
+        for (size_t i = firstBucketIndex + 1; i < lastBucketIndex; ++i) {
+            const auto& bucket = m_buckets[i];
+            for (const T& element : bucket) {
+                elementsInInterval.emplace_back(element);
             }
         }
 
-        if (intervalBeginBucketIndex == intervalEndBucketIndex) {
+        if (firstBucketIndex == lastBucketIndex) {
             return elementsInInterval;
         }
 
-        auto& endBucketSet = m_buckets[intervalEndBucketIndex];
-        for (const T& t : endBucketSet) {
-            if (findCurrentPositionForElement(t) <= intervalEnd) {
-                elementsInInterval.emplace_back(t);
+        const auto& lastBucket = m_buckets[lastBucketIndex];
+        for (const T& element : lastBucket) {
+            if (findCurrentPositionForElement(element) <= intervalEnd) {
+                elementsInInterval.emplace_back(element);
             }
         }
 
@@ -96,38 +115,47 @@ public:
 
 private:
 
-    size_t findBucketIndexForPosition(double tPosition) const {
-        if (tPosition <= m_low) return 0;
-        else if (tPosition >= m_high) return m_bucketCount-1;
-        size_t bucketIndex = static_cast<size_t>(std::floor(tPosition / m_bucketWidth));
-        return std::max(static_cast<size_t>(0), std::min(m_bucketCount-1, bucketIndex));
+    /// @brief Maps a position to a bucket index using the current layout convention.
+    size_t findBucketIndexForPosition(double position) const {
+        if (position <= m_low) {
+            return 0;
+        }
+        if (position >= m_high) {
+            return m_bucketCount - 1;
+        }
+
+        const auto bucketIndex = static_cast<size_t>(std::floor(position / m_bucketWidth));
+        return std::min(m_bucketCount - 1, bucketIndex);
     }
 
-    double findCurrentPositionForElement(const T& t) const {
+    /// @brief Reads the stored position for an element.
+    double findCurrentPositionForElement(const T& element) const {
         if constexpr (std::is_pointer_v<LocationContainer>) {
-            return m_locationContainer->operator[]((LocationContainerIndex) t);
+            return m_locationContainer->operator[]((LocationContainerIndex) element);
         }
         if constexpr (utils::is_reference_wrapper_v<LocationContainer>) {
-            return m_locationContainer.get()[(LocationContainerIndex) t];
+            return m_locationContainer.get()[(LocationContainerIndex) element];
         }
         if constexpr (utils::is_lvalue_reference_v<LocationContainer>) {
-            return m_locationContainer[(LocationContainerIndex) t];
+            return m_locationContainer[(LocationContainerIndex) element];
         }
     }
 
-    size_t findCurrentBucketForElement(const T& t) const {
-        return findBucketIndexForPosition(findCurrentPositionForElement(t));  
+    /// @brief Returns the bucket corresponding to an element's stored position.
+    size_t findCurrentBucketForElement(const T& element) const {
+        return findBucketIndexForPosition(findCurrentPositionForElement(element));
     }
 
-    void updateTPositionInLocationContainer(const T& t, double tNewPosition) {
+    /// @brief Writes the position when the storage or index type selects a write branch.
+    void updatePosition(const T& element, double newPosition) {
         if constexpr (std::is_pointer_v<LocationContainer>) {
-            (m_locationContainer->operator[]((LocationContainerIndex) t)) = tNewPosition;
+            (m_locationContainer->operator[]((LocationContainerIndex) element)) = newPosition;
         }
         if constexpr (utils::is_reference_wrapper_v<LocationContainer>) {
-            (m_locationContainer.get()[(LocationContainerIndex) t]) = tNewPosition;
+            (m_locationContainer.get()[(LocationContainerIndex) element]) = newPosition;
         }
         if constexpr (utils::is_lvalue_reference_v<LocationContainerIndex>) {
-            m_locationContainer[(LocationContainerIndex) t] = tNewPosition; 
+            m_locationContainer[(LocationContainerIndex) element] = newPosition;
         }
     }
 
@@ -143,4 +171,4 @@ private:
 
 }
 
-#endif 
+#endif

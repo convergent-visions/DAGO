@@ -1,5 +1,9 @@
 #include "Grpc_Layout_Service.hpp"
 
+#include <algorithm>
+#include <cmath>
+#include <fstream>
+#include <limits>
 #include <thread>
 #include <boost/filesystem.hpp>
 #include <queue>
@@ -378,6 +382,7 @@ void GrpcLayoutService::sortChildrenInColourHierarchyNodeWithRecursion(
 }
 
 
+/// @brief Adds the absolute axis minima and their padding to each position.
 void GrpcLayoutService::pushLayoutToFirstQuarterOfCartesianSpace(
     std::vector<std::pair<double, double>>& graphLayout, double xPadding, double yPadding
 ) {
@@ -388,18 +393,19 @@ void GrpcLayoutService::pushLayoutToFirstQuarterOfCartesianSpace(
     }
     double minX = std::numeric_limits<double>::max();
     double minY = std::numeric_limits<double>::max();
-    uint32_t n = graphLayout.size();
-    for (uint32_t uIndex=0; uIndex<n; ++uIndex) {
-        const auto& [xu, yu] = graphLayout[uIndex];
-        minX = std::min(minX, xu);
-        minY = std::min(minY, yu);
+    const uint32_t vertexCount = graphLayout.size();
+    for (uint32_t index = 0; index < vertexCount; ++index) {
+        const auto& [x, y] = graphLayout[index];
+        minX = std::min(minX, x);
+        minY = std::min(minY, y);
     }
 
-    double xPush = std::abs(minX) + xPadding;
-    double yPush = std::abs(minY) + yPadding;
-    std::pair<double, double> translationVec(xPush, yPush);
-    for (uint32_t uIndex=0; uIndex<n; ++uIndex) {
-        graphLayout[uIndex] += translationVec;
+    const double offsetX = std::abs(minX) + xPadding;
+    const double offsetY = std::abs(minY) + yPadding;
+    for (uint32_t index = 0; index < vertexCount; ++index) {
+        auto& [x, y] = graphLayout[index];
+        x += offsetX;
+        y += offsetY;
     }
 }
 

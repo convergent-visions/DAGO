@@ -6,13 +6,13 @@
 
 #include "Sparse_Matrix.h"
 #include "../utils/traits.h"
-#include "../utils/arithmetic_ops_for_pair_overloads.hpp"
 
 namespace data_structures {
 
 // static_assert(std::is_same_v<int, std::remove_pointer<int*>>);
 // static_assert(std::is_same_v<int&, utils::decayed_from_ref_wrapper_to_lvalue_t<int>>);
 
+/// @brief Indexes elements by cell in a two-dimensional Cartesian grid.
 template <typename T, typename LocationContainer, typename LocationContainerIndex>
 class CartesianSurfaceGrid {
 
@@ -66,8 +66,10 @@ public:
         updateTPositionInLocationConatiner(t, tNewPosition);
     }
 
-    void moveElementByVector(const T& t, const std::pair<double, double> mVec) {
-        moveElementToNewPosition(t, findCurrentPositionForElement(t) + mVec);
+    /// @brief Moves an element by the given X and Y offsets.
+    void moveElementByVector(const T& element, const std::pair<double, double> displacement) {
+        const auto [x, y] = findCurrentPositionForElement(element);
+        moveElementToNewPosition(element, {x + displacement.first, y + displacement.second});
     }
 
     void removeElement(const T& t) {
@@ -75,31 +77,34 @@ public:
         (m_elementSetGrid.at(i, j)).erase(t);
     }
 
-    std::vector<T> getElementsAtMaxDisFromElement(const T& t, double radius) {
-        auto tPosition = findCurrentPositionForElement(t);
+    /// @brief Finds the elements within a radius of the given element.
+    std::vector<T> getElementsAtMaxDisFromElement(const T& element, double radius) {
+        const auto [x, y] = findCurrentPositionForElement(element);
         auto&& [leftI, lowerJ] = getIAndJIndicesForPosition(
-            tPosition - std::pair<double, double>(radius, radius)
+            {x - radius, y - radius}
         );
         auto&& [rightI, upperJ] = getIAndJIndicesForPosition(
-            tPosition + std::pair<double, double>(radius, radius)
+            {x + radius, y + radius}
         );
         
-        std::vector<T> elementsAtMaxDisFromT;
-        // double radiusSquared = std::pow(radius, 2);
+        std::vector<T> elementsInRadius;
 
         for (size_t i=leftI; i<=rightI; ++i) {
             for (size_t j=lowerJ; j<=upperJ; ++j) {
-                // std::cout << i << " " <<  j << "\n";
                 if (!m_elementSetGrid.hasDataAt(i, j)) continue;
                 auto& gridIJ = m_elementSetGrid.at(i, j);
-                for (uint32_t tPrim : gridIJ) {
-                    auto tPrimPosition = findCurrentPositionForElement(tPrim);
-                    double d = std::abs(tPosition - tPrimPosition);
-                    if (d <= radius) elementsAtMaxDisFromT.emplace_back(tPrim);
+                for (uint32_t candidate : gridIJ) {
+                    const auto [candidateX, candidateY] = findCurrentPositionForElement(candidate);
+                    const double deltaX = x - candidateX;
+                    const double deltaY = y - candidateY;
+                    const double distance = std::sqrt(
+                        std::pow(std::abs(deltaX), 2) + std::pow(std::abs(deltaY), 2)
+                    );
+                    if (distance <= radius) elementsInRadius.emplace_back(candidate);
                 }
             }
         }
-        return elementsAtMaxDisFromT;
+        return elementsInRadius;
     }
 
 private:

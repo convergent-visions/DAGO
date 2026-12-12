@@ -1,32 +1,26 @@
 #ifndef DATA_STRUCTURES__ONE_PAIR_FIELD_ARRAY_WRAPPER_H
 #define DATA_STRUCTURES__ONE_PAIR_FIELD_ARRAY_WRAPPER_H
 
+#include <cstddef>
 #include <cstdint>
+#include <type_traits>
 #include <utility>
-
-#include "../utils/traits.h"
+#include <vector>
 
 namespace data_structures {
 
-template <typename T, typename R, typename S, uint8_t PairIndex = 1>
+/// @brief Provides indexed access to one field of each pair in a borrowed vector.
+/// @details PairIndex selects the first (1) or second (2) field. The vector must outlive the view.
+template <typename T, typename R, typename S, std::uint8_t PairIndex = 1>
 class OnePairFieldArrayWrapper {
 
     static_assert(
-        ((PairIndex == 1 && std::is_same_v<T, R>) || (PairIndex == 2 && std::is_same_v<T, S>))
-        // && utils::supports_element_finding_v<
-        //     utils::extract_referenced_type_t<std::remove_pointer_t<LocationContainer>>, size_t
-        // >
-        // && utils::supports_square_bracket_assignment_v<
-        //     utils::extract_referenced_type_t<std::remove_pointer_t<LocationContainer>>, size_t 
-        // >
-        // && utils::does_square_bracket_assignment_return_A_v<
-        //     utils::extract_referenced_type_t<std::remove_pointer_t<LocationContainer>>, 
-        //     size_t, std::pair<R, S>&
-        // >
+        (PairIndex == 1 && std::is_same_v<T, R>) || (PairIndex == 2 && std::is_same_v<T, S>)
     );
 
 public:
 
+    /// @brief Adapts the underlying pair iterator for the selected field.
     class Iterator : public std::vector<std::pair<R, S>>::iterator {
 
         using BaseClass = typename std::vector<std::pair<R, S>>::iterator;
@@ -69,36 +63,45 @@ public:
 
     };
 
-    OnePairFieldArrayWrapper(std::vector<std::pair<R, S>>& wrappedPairArrayRef) :
-        m_wrappedPairArrayRef{wrappedPairArrayRef} {}
+    /// @brief Borrows the vector that stores the pairs.
+    OnePairFieldArrayWrapper(std::vector<std::pair<R, S>>& pairs)
+        : m_pairs{pairs} {}
 
-    size_t size() const {return m_wrappedPairArrayRef.size();}
+    /// @brief Returns the number of pairs in the borrowed vector.
+    std::size_t size() const { return m_pairs.size(); }
     
-    const T& operator[](size_t i) const {
-        return const_cast<const T&>(
-            (const_cast<OnePairFieldArrayWrapper<T, R, S, PairIndex>&>(*this))[i]
-        );
-    }
-
-    T& operator[](size_t i) {
+    /// @brief Returns a read-only reference to the selected field at a valid index.
+    const T& operator[](std::size_t index) const {
+        const auto& pair = std::as_const(m_pairs)[index];
         if constexpr (PairIndex == 1) {
-            return static_cast<T&>(m_wrappedPairArrayRef[i].first);
-        }
-        if constexpr (PairIndex == 2) {
-            return static_cast<T&>(m_wrappedPairArrayRef[i].second);
+            return pair.first;
+        } else {
+            return pair.second;
         }
     }
 
-    Iterator begin() {return Iterator(m_wrappedPairArrayRef.begin());}
+    /// @brief Returns a writable reference to the selected field at a valid index.
+    T& operator[](std::size_t index) {
+        auto& pair = m_pairs[index];
+        if constexpr (PairIndex == 1) {
+            return pair.first;
+        } else {
+            return pair.second;
+        }
+    }
 
-    Iterator end() {return Iterator(m_wrappedPairArrayRef.end());}
+    /// @brief Returns the iterator at the start of the view.
+    Iterator begin() { return Iterator(m_pairs.begin()); }
+
+    /// @brief Returns the iterator one past the end of the view.
+    Iterator end() { return Iterator(m_pairs.end()); }
 
 private:
 
-    std::vector<std::pair<R, S>>& m_wrappedPairArrayRef;
+    std::vector<std::pair<R, S>>& m_pairs;
 
 };
 
 }
 
-#endif 
+#endif

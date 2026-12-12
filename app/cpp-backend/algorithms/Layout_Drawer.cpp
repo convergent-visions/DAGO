@@ -9,6 +9,16 @@
 
 namespace algorithms {
 
+namespace {
+
+/// @brief Adds the X and Y contributions to the accumulated force.
+void accumulateInterspring(CartesianCoords& total, const CartesianCoords& contribution) {
+    total.first += contribution.first;
+    total.second += contribution.second;
+}
+
+}
+
 #define EPS_FOR_SIGNUM 1e-6
 #define _signum(_x) ((std::abs(_x) < EPS_FOR_SIGNUM ? 0 : (_x < 0 ? -1 : 1)))
 
@@ -450,18 +460,15 @@ void LayoutDrawer::buildBaseCumFInterspring(EqualColourDepthColourFinderT&& equa
             uint32_t uColourFixed, vColourFixed;
             std::tie(uColourFixed, vColourFixed) = equalColourDepthColourFinder(uColour, vColour);
 
-            // m_cumFInterspring[uIndex] += m_algorithmParams.FInterspringCalculator(
-            //     uColourFixed, uLevel, vColourFixed, graph.getVertex(vIndex).level
-            // );
-            auto uAdditionalInterspring = m_algorithmParams.FInterspringCalculator(
+            const auto contribution = m_algorithmParams.FInterspringCalculator(
                 uColourFixed, uLevel, vColourFixed, graph.getVertex(vIndex).level
             );
             logging::log_trace_v(
                 "For u = " + std::to_string(uIndex) + ", v = " + std::to_string(vIndex) + " adding (" +
-                std::to_string(uAdditionalInterspring.first) + ", " +
-                std::to_string(uAdditionalInterspring.second) + ") to u cum interspring."
+                std::to_string(contribution.first) + ", " +
+                std::to_string(contribution.second) + ") to u cum interspring."
             );
-            m_cumFInterspring[uIndex] += uAdditionalInterspring;
+            accumulateInterspring(m_cumFInterspring[uIndex], contribution);
         }
 
         const auto Nru = graph.NR(uIndex);
@@ -472,9 +479,10 @@ void LayoutDrawer::buildBaseCumFInterspring(EqualColourDepthColourFinderT&& equa
             uint32_t uColourFixed, wColourFixed;
             std::tie(uColourFixed, wColourFixed) = equalColourDepthColourFinder(uColour, wColour);
 
-            m_cumFInterspring[uIndex] += m_algorithmParams.FInterspringCalculator(
+            const auto contribution = m_algorithmParams.FInterspringCalculator(
                 uColourFixed, uLevel, wColourFixed, graph.getVertex(wIndex).level
             );
+            accumulateInterspring(m_cumFInterspring[uIndex], contribution);
         }
     }
 }
@@ -494,9 +502,10 @@ void LayoutDrawer::transferFInterspringUpwards(const ArrayOfArraysInterface<uint
 
             for (uint32_t wIndex : graph.NR(uIndex)) {
                 if (uColour != graph.getVertexColour(wIndex)) continue;
-                m_cumFInterspring[wIndex] += m_algorithmParams.FInterspringPushUpwardsValueCalculator(
+                const auto contribution = m_algorithmParams.FInterspringPushUpwardsValueCalculator(
                     cumFInterspringU
                 );
+                accumulateInterspring(m_cumFInterspring[wIndex], contribution);
             }
         }
     }
