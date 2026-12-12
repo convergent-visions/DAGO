@@ -101,7 +101,19 @@ export default function MainApp() {
 
   // Graph engine
   const { resetGraphInteraction, fitView, selectNodeByIndex, tooltipStore, highlightSearchResults, highlightResultHover, startDragFromTooltip, addToFocusedNodes, removeFromFocusedNodes, clearFocusedNodes } =
-    useGraph(graphRef, pointPositions, links, setSelectedNode, graphConfig, nodeNames || undefined, focusMode, focusedNodeIndices, setFocusedNodeIndices, parentChildrenCacheRef, highlightPathToRoot);
+    useGraph({
+      graphRef,
+      pointPositions,
+      links,
+      setSelectedNode,
+      initialConfig: graphConfig,
+      names: nodeNames || undefined,
+      focusMode,
+      focusedNodeIndices,
+      setFocusedNodeIndices,
+      parentChildrenCacheRef,
+      highlightPathToRoot,
+    });
 
   /**
    * Clicking a pinned tooltip selects its node, or adds it to the focus set

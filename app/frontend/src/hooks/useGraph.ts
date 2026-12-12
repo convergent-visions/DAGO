@@ -36,19 +36,48 @@ const DRAG_START_THRESHOLD_PX = 3;
 /** The same threshold squared, so the drag check can skip a square root. */
 const DRAG_START_THRESHOLD_PX2 = DRAG_START_THRESHOLD_PX * DRAG_START_THRESHOLD_PX;
 
-export function useGraph(
-  graphRef: React.RefObject<HTMLDivElement | null>,
-  pointPositions: Float32Array,
-  links: Float32Array,
-  setSelectedNode: Dispatch<SetStateAction<GraphNode | null>>,
-  initialConfig?: UseGraphInitialConfig,
-  names?: string[],
-  focusMode?: "off" | "on",
-  focusedNodeIndices?: Set<number>,
-  setFocusedNodeIndices?: Dispatch<SetStateAction<Set<number>>>,
-  parentChildrenCacheRef?: React.MutableRefObject<Map<number, { parents: number[]; children: number[] }>>,
-  highlightPathToRoot?: boolean
-) {
+export type UseGraphOptions = {
+  /** The element Cosmos mounts its canvas into. */
+  graphRef: React.RefObject<HTMLDivElement | null>;
+  pointPositions: Float32Array;
+  links: Float32Array;
+  setSelectedNode: Dispatch<SetStateAction<GraphNode | null>>;
+
+  /** Point size, colours and masked opacities; the renderer follows changes. */
+  initialConfig?: UseGraphInitialConfig;
+  /** Node labels by index, for tooltips and search. */
+  names?: string[];
+
+  focusMode?: "off" | "on";
+  focusedNodeIndices?: Set<number>;
+  setFocusedNodeIndices?: Dispatch<SetStateAction<Set<number>>>;
+  /** Shared cache of each node's parents and children, owned by the caller. */
+  parentChildrenCacheRef?: React.MutableRefObject<
+    Map<number, { parents: number[]; children: number[] }>
+  >;
+  highlightPathToRoot?: boolean;
+};
+
+/**
+ * Drives the Cosmos renderer: selection, hover, search highlighting, focus mode
+ * and the tooltip-to-canvas drag hand-off.
+ *
+ * Holds no React state of its own. Everything lives in refs or the tooltip
+ * store, so interacting with the graph never re-renders the caller.
+ */
+export function useGraph({
+  graphRef,
+  pointPositions,
+  links,
+  setSelectedNode,
+  initialConfig,
+  names,
+  focusMode,
+  focusedNodeIndices,
+  setFocusedNodeIndices,
+  parentChildrenCacheRef,
+  highlightPathToRoot,
+}: UseGraphOptions) {
   /* -------------------------------------------------------------------------- */
   /* Core refs and state                                                        */
   /* -------------------------------------------------------------------------- */
