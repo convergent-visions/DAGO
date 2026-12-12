@@ -1,10 +1,9 @@
 import React, { useContext, useRef, useState, ChangeEvent } from "react";
 import "./style.css";
-import { initialPointPositions, initialLinks } from "./demo-graph";
 
 import { AppContext } from "./context/AppContext";
 
-import type { AnalysisResult, GraphConfig, GraphNode } from "./graph/types";
+import type { AnalysisResult, GraphNode } from "./graph/types";
 import { isUserAbort } from "./utils/errors";
 import AnalysisPanel from "./components/analysispanel/AnalysisPanel";
 import LeftSidebar from "./components/leftsidebar/LeftSidebar";
@@ -22,17 +21,13 @@ import WelcomeScreen from "./WelcomeScreen";
 import { useFavorites } from "./hooks/useFavorites";
 import { useComments } from "./hooks/useComments";
 
-import {
-  DEFAULT_GRAPH_COLORS,
-  DEFAULT_MASKED_LINK_OPACITY,
-  DEFAULT_MASKED_POINT_OPACITY,
-  DEFAULT_POINT_SIZE,
-} from "./graph/config";
+import { DEFAULT_GRAPH_COLORS } from "./graph/config";
 
 import { useGraph } from "./hooks/useGraph";
 import { useSearch } from "./hooks/useSearch";
 import { useGraphSync } from "./hooks/useGraphSync";
 import { useGraphLoader } from "./hooks/useGraphLoader";
+import { useGraphData } from "./hooks/useGraphData";
 import type { LayoutType, LayoutOverrides } from "./graph/api/graphs";
 
 import AppToastModal from "./components/modals/AppToastModal";
@@ -53,23 +48,24 @@ export default function MainApp() {
   const graphRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Graph state
-  const [pointPositions, setPointPositions] = useState<Float32Array>(new Float32Array(initialPointPositions));
-  const [initialLayout, setInitialLayout] = useState<Float32Array>(new Float32Array(initialPointPositions));
-  const [links, setLinks] = useState<Float32Array>(new Float32Array(initialLinks));
+  // What the loaded graph is. Owned by useGraphData; destructured so the rest
+  // of this component reads the values directly, and handed to useGraphLoader
+  // whole so it writes through the same owner.
+  const graphData = useGraphData();
+  const {
+    pointPositions,
+    initialLayout,
+    links,
+    nodeNames,
+    currentGraphHash,
+    graphConfig,
+    setPointPositions,
+    setGraphConfig,
+  } = graphData;
 
   const [selectedNode, setSelectedNode] = useState<GraphNode | null>(null);
   const [analysisResult, setAnalysisResult] = useState<AnalysisResult | null>(null);
   const analysisRequestRef = useRef(0);
-
-  const [graphConfig, setGraphConfig] = useState<GraphConfig>({
-    pointSize: DEFAULT_POINT_SIZE,
-    colors: DEFAULT_GRAPH_COLORS,
-    maskedPointOpacity: DEFAULT_MASKED_POINT_OPACITY,
-    maskedLinkOpacity: DEFAULT_MASKED_LINK_OPACITY,
-  });
-
-  const [nodeNames, setNodeNames] = useState<string[] | null>(null);
 
   // layout/category selection flow
   const [showLayoutModal, setShowLayoutModal] = useState(false);
@@ -83,9 +79,6 @@ export default function MainApp() {
   const [loadSourceModalOpen, setLoadSourceModalOpen] = useState(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [saveModalOpen, setSaveModalOpen] = useState(false);
-
-  // Graph “hash”
-  const [currentGraphHash, setCurrentGraphHash] = useState<string | null>(null);
 
   // stores
   const favorites = useFavorites();
@@ -187,16 +180,10 @@ export default function MainApp() {
   }, [resetGraphInteraction, resetSearch]);
 
   const loader = useGraphLoader({
-    setCurrentGraphUUID,
-    setCurrentGraphHash,
-    setPointPositions,
-    setInitialLayout,
-    setLinks,
-    setSelectedNode,
-    setNodeNames,
+    graphData,
 
-    graphConfig,
-    setGraphConfig,
+    setCurrentGraphUUID,
+    setSelectedNode,
 
     favorites: favorites.favorites,
     comments: comments.comments,

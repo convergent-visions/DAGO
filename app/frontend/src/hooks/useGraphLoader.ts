@@ -4,7 +4,7 @@ import { errMessage } from "../utils/errors";
 import { useGraphGroups } from "./useGraphGroups";
 import { useGraphExport } from "./useGraphExport";
 import type { GraphNode } from "../graph/types";
-import type { GraphConfig } from "../graph/types";
+import type { GraphDataApi } from "./useGraphData";
 import {
   getGraphsInGroup,
   deleteGraphFromGroup,
@@ -25,18 +25,11 @@ import {
 } from "../graph/api/graphs";
 
 export function useGraphLoader(params: {
-  // state setters from MainApp
+  /** Owner of the loaded graph. This hook reads it and writes through it. */
+  graphData: GraphDataApi;
+
   setCurrentGraphUUID: (uuid: string | null) => void;
-  setCurrentGraphHash: (hash: string | null) => void;
-
-  setPointPositions: (p: Float32Array) => void;
-  setInitialLayout: (p: Float32Array) => void;
-  setLinks: (l: Float32Array) => void;
   setSelectedNode: (n: GraphNode | null) => void;
-  setNodeNames: (names: string[] | null) => void;
-
-  graphConfig: GraphConfig;
-  setGraphConfig: React.Dispatch<React.SetStateAction<GraphConfig>>;
 
   favorites: number[];
   comments: CommentItem[];
@@ -56,14 +49,7 @@ export function useGraphLoader(params: {
 }) {
   const {
     setCurrentGraphUUID,
-    setCurrentGraphHash,
-    setPointPositions,
-    setInitialLayout,
-    setLinks,
     setSelectedNode,
-    setNodeNames,
-    graphConfig,
-    setGraphConfig,
     favorites,
     comments,
     setFavoritesFromGraph,
@@ -76,6 +62,19 @@ export function useGraphLoader(params: {
     currentGraphHash,
     onGraphLoaded,
   } = params;
+
+  // Destructured rather than used as params.graphData.x: the hook returns a
+  // fresh object every render, so depending on it would break the stability of
+  // every callback below. The individual setters and applyGraphData are stable.
+  const {
+    graphConfig,
+    applyGraphData,
+    setCurrentGraphHash,
+    setPointPositions,
+    setInitialLayout,
+    setLinks,
+    setNodeNames,
+  } = params.graphData;
 
   const [loading, setLoading] = React.useState(false);
   const [loadingMessage, setLoadingMessage] = React.useState("Loading graph...");
@@ -127,22 +126,12 @@ export function useGraphLoader(params: {
   const applyLoadedGraph = React.useCallback(
     (data: LoadedGraph, options?: { urlHash?: string | null; fit?: boolean }) => {
       setCurrentGraphUUID(data.uuid);
-      setCurrentGraphHash(data.graph_hash ?? null);
-
-      setPointPositions(new Float32Array(data.canvas_positions));
-      setInitialLayout(new Float32Array(data.canvas_positions));
-      setLinks(new Float32Array(data.links));
+      applyGraphData(data);
       setSelectedNode(null);
 
-      setNodeNames(data.names ? data.names : null);
       setCategories(data.categories ?? null);
       setCurrentCategory(data.current_category ?? null);
       setLayoutOverrides(data.layout_overrides ?? {});
-
-      setGraphConfig((prev) => ({
-        ...prev,
-        pointSize: data.config?.point_size ?? prev.pointSize,
-      }));
 
       // favorites/comments from graph
       if (data.config) {
@@ -175,13 +164,8 @@ export function useGraphLoader(params: {
     },
     [
       setCurrentGraphUUID,
-      setCurrentGraphHash,
-      setPointPositions,
-      setInitialLayout,
-      setLinks,
+      applyGraphData,
       setSelectedNode,
-      setNodeNames,
-      setGraphConfig,
       setFavoritesFromGraph,
       clearFavorites,
       setCommentsFromGraph,
