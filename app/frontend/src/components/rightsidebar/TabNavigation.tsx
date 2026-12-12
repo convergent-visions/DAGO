@@ -1,7 +1,8 @@
 import React from "react";
 import { Search, Star, MessageSquare } from "lucide-react";
 
-type TabKey = "search" | "favorites" | "comments";
+/** The tabs the right sidebar offers, in the order TABS lists them. */
+export type TabKey = "search" | "favorites" | "comments";
 
 interface TabNavigationProps {
   activeTab: TabKey;

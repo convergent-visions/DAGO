@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
-import { DEFAULT_GRAPH_COLORS } from "../graph/config";
+import { DEFAULT_GRAPH_COLORS, DEFAULT_POINT_SIZE } from "../graph/config";
 import type { GraphColors } from "../graph/types";
 
 /** What a caller may set; every field falls back to a default. */
@@ -18,7 +18,6 @@ export type RenderConfigSnapshot = {
   maskedLinkOpacity: number;
 };
 
-const DEFAULT_POINT_SIZE = 1;
 const DEFAULT_MASKED_OPACITY = 0.2;
 
 /**

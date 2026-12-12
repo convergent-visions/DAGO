@@ -1,5 +1,5 @@
 import React from "react";
-import TabNavigation from "./TabNavigation";
+import TabNavigation, { type TabKey } from "./TabNavigation";
 import type { GraphNode } from "../../graph/types";
 import { useFavorites } from "../../hooks/useFavorites";
 import { SearchPanel } from "./SearchPanel";
@@ -7,8 +7,6 @@ import { FavoritesPanel } from "./FavoritesPanel";
 import CommentsPanel from "./CommentsPanel";
 import { useResizableSidebar } from "../../hooks/useResizableSidebar";
 import { NodeListContext, type NodeListActions } from "./NodeListContext";
-
-type TabKey = "search" | "favorites" | "comments";
 
 interface RightSidebarProps {
   results: GraphNode[];
