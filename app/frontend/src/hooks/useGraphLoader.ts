@@ -9,13 +9,9 @@ import {
 import { useGraphGroups } from "./useGraphGroups";
 import { useGraphExport } from "./useGraphExport";
 import { useGraphSave } from "./useGraphSave";
+import { useGraphDbPicker } from "./useGraphDbPicker";
 import type { GraphNode } from "../graph/types";
 import type { GraphDataApi } from "./useGraphData";
-import {
-  getGraphsInGroup,
-  deleteGraphFromGroup,
-  type GraphListItem,
-} from "../graph/api/groups";
 import {
   loadGraphByHash,
   loadGraphFromJson,
@@ -48,7 +44,6 @@ export function useGraphLoader(params: {
   setPrevFromLoaded: (favs: number[], comments: CommentItem[]) => void;
 
   currentGraphUUID: string | null;
-  currentGraphHash: string | null;
   onGraphLoaded?: () => void;
 }) {
   const {
@@ -63,7 +58,6 @@ export function useGraphLoader(params: {
     markSyncInitialized,
     setPrevFromLoaded,
     currentGraphUUID,
-    currentGraphHash,
     onGraphLoaded,
   } = params;
 
@@ -82,15 +76,6 @@ export function useGraphLoader(params: {
   const [loading, setLoading] = React.useState(false);
   const [loadingMessage, setLoadingMessage] = React.useState("Loading graph...");
 
-
-  const [graphList, setGraphList] = React.useState<GraphListItem[]>([]);
-  const [graphListOpen, setGraphListOpen] = React.useState(false);
-  // Credentials of the group the open list belongs to. Deleting needs them and
-  // we do not want to ask for the password again for every graph.
-  const activeGroup = React.useRef<{ name: string; password: string } | null>(null);
-
-  const [loadFromDbError, setLoadFromDbError] = React.useState<string | null>(null);
-  const [loadFromDbLoading, setLoadFromDbLoading] = React.useState(false);
 
   const [layoutOverrides, setLayoutOverrides] = React.useState<LayoutOverrides>({});
 
@@ -179,84 +164,6 @@ export function useGraphLoader(params: {
       .finally(() => setLoading(false));
   }, [applyLoadedGraph]);
 
-  // load from DB (group)
-  const handleLoadFromDbSubmit = React.useCallback(
-    async (groupName: string, password: string) => {
-      try {
-        setLoadFromDbLoading(true);
-        setLoadFromDbError(null);
-
-        const list = await getGraphsInGroup(groupName, password);
-
-        if (!list.length) {
-          setLoadFromDbError("No graphs in this group.");
-          return;
-        }
-
-        activeGroup.current = { name: groupName, password };
-        setGraphList(list);
-        setGraphListOpen(true);
-      } catch (e) {
-        const msg = errMessage(e, "Unexpected error while loading graphs from DB.");
-        setLoadFromDbError(msg);
-        throw new Error(msg);
-      } finally {
-        setLoadFromDbLoading(false);
-      }
-    },
-    []
-  );
-
-  const handleSelectGraphFromDb = React.useCallback(
-    async (graphId: string) => {
-      try {
-        setLoadFromDbLoading(true);
-        setLoadFromDbError(null);
-
-        const data = await loadGraphByHash(graphId.trim());
-        applyLoadedGraph(data, { urlHash: graphId.trim(), fit: true });
-        setGraphListOpen(false);
-        setTimeout(() => fitView(), 100);
-      } catch (e) {
-        const msg = errMessage(e, "Failed to load graph from database.");
-        setLoadFromDbError(msg);
-        throw new Error(msg);
-      } finally {
-        setLoadFromDbLoading(false);
-      }
-    },
-    [fitView, applyLoadedGraph]
-  );
-
-  const handleDeleteGraphFromDb = React.useCallback(
-    async (graphId: string) => {
-      const group = activeGroup.current;
-      if (!group) {
-        throw new Error("Open the group again to delete graphs from it.");
-      }
-
-      await deleteGraphFromGroup(graphId, group.name, group.password);
-
-      const remaining = graphList.filter((g) => g.id !== graphId);
-      setGraphList(remaining);
-      if (!remaining.length) setGraphListOpen(false);
-
-      // The graph stays on the canvas, it just has nowhere to save to anymore.
-      // Dropping the hash also stops the annotation sync from retrying.
-      if (currentGraphHash === graphId) {
-        setCurrentGraphHash(null);
-        markSyncInitialized(false);
-        clearHashInUrl();
-      }
-    },
-    [
-      graphList,
-      currentGraphHash,
-      setCurrentGraphHash,
-      markSyncInitialized,
-    ]
-  );
-
   // load by hash modal
   const handleLoadByHash = React.useCallback(async (hash: string) => {
     try {
@@ -271,6 +178,12 @@ export function useGraphLoader(params: {
   // than merged, so this hook's callers see exactly the same surface.
   const groupsApi = useGraphGroups();
   const exportApi = useGraphExport(currentGraphUUID);
+  const dbPickerApi = useGraphDbPicker({
+    graphData: params.graphData,
+    applyLoadedGraph,
+    fitView,
+    markSyncInitialized,
+  });
   const saveApi = useGraphSave({
     graphData: params.graphData,
     currentGraphUUID,
@@ -432,15 +345,7 @@ export function useGraphLoader(params: {
 
     ...groupsApi,
 
-    graphList,
-    graphListOpen,
-    setGraphListOpen,
-
-    loadFromDbError,
-    loadFromDbLoading,
-    handleLoadFromDbSubmit,
-    handleSelectGraphFromDb,
-    handleDeleteGraphFromDb,
+    ...dbPickerApi,
 
     handleLoadByHash,
 

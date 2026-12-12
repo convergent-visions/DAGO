@@ -197,7 +197,6 @@ export default function MainApp() {
     setPrevFromLoaded: graphSync.setPrevFromLoaded,
 
     currentGraphUUID,
-    currentGraphHash,
     onGraphLoaded: handleGraphLoaded,
   });
 
