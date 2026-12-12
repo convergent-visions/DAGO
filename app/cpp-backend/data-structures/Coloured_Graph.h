@@ -5,6 +5,7 @@
 
 namespace data_structures {
 
+/// @brief Adds vertex colours and a colour filter to a partially disabled graph.
 class ColouredGraph : public PartiallyDisabledGraph {
 
 public:
@@ -13,6 +14,7 @@ public:
     using GraphImplCopyingMode = GraphInterface::GraphImplCopyingMode;
     using VertexAdjSet = std::unordered_set<uint32_t>;
 
+    /// @brief Supplies the disabled-state and colour checks during iteration.
     class ColouredGraphNeighbourhoodView : public BaseNeighbourhoodView {
 
     public:
@@ -21,13 +23,10 @@ public:
 
     protected:
 
-        bool shouldIgnoreAndJumpForward(const NeighbourhoodIterator& it) const;
+        bool shouldIgnoreAndJumpForward(const NeighbourhoodIterator& it) const override;
 
-        ColouredGraphNeighbourhoodView(const GraphInterface* owner, VertexAdjSet& N) : 
-            BaseNeighbourhoodView{owner, N} {}
-
-        ColouredGraphNeighbourhoodView(const GraphInterface* owner, const VertexAdjSet& N) : 
-            BaseNeighbourhoodView{owner, const_cast<VertexAdjSet&>(N)} {}
+        ColouredGraphNeighbourhoodView(const GraphInterface* owner, const VertexAdjSet& neighbours)
+            : BaseNeighbourhoodView{owner, neighbours} {}
 
     };
     
@@ -52,12 +51,12 @@ public:
     const Neighbourhood N(uint32_t vIndex) const override;
     Neighbourhood N(uint32_t vIndex) override;
     const Neighbourhood N(const Vertex& v) const override;
-    Neighbourhood N(const Vertex& v) override {return std::move(N(v.index));}
+    Neighbourhood N(const Vertex& v) override {return N(v.index);}
 
     const Neighbourhood NR(uint32_t vIndex) const override;
     Neighbourhood NR(uint32_t vIndex) override;
     const Neighbourhood NR(const Vertex& v) const override;
-    Neighbourhood NR(const Vertex& v) override {return std::move(NR(v.index));}
+    Neighbourhood NR(const Vertex& v) override {return NR(v.index);}
 
     bool shouldSkipVertex(uint32_t vIndex) const override {
         if (PartiallyDisabledGraph::shouldSkipVertex(vIndex)) return true;

@@ -27,28 +27,15 @@ NeighbourhoodIterator& NeighbourhoodIterator::operator++() {
 
 
 NeighbourhoodIterator NeighbourhoodIterator::operator++(int) {
-    auto beforeIncrementing = *this;
-    do {
-        ++m_it;
-    } while (m_owner->shouldIgnoreAndJumpForward(*this));
-    return std::move(beforeIncrementing);
+    auto previous = *this;
+    ++(*this);
+    return previous;
 }
 
 
-NeighbourhoodIterator::NeighbourhoodIterator(const BaseNeighbourhoodView* const owner, VertexAdjSet& N) :
-    m_owner{owner}, m_it{std::move(N.begin())} {}
-    
-
-NeighbourhoodIterator::NeighbourhoodIterator(const BaseNeighbourhoodView* const owner, VertexAdjSet& N, size_t n) :
-    m_owner{owner}, m_it{N.begin()} {
-
-    if (n == N.size()) m_it = N.end();
-    else if (n > N.size()) {
-        throw std::runtime_error{
-            "Base Neighbourhood It error: trying to create an object breaching the container"
-        };
-    } else m_it = std::next(std::move(m_it), n); 
-}  
+NeighbourhoodIterator::NeighbourhoodIterator(
+    const BaseNeighbourhoodView* owner, VertexAdjSet::const_iterator position
+) : m_owner{owner}, m_it{position} {}
 
 
 const GraphInterface::Neighbourhood GraphInterface::N(uint32_t vIndex) const {

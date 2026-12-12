@@ -43,7 +43,7 @@ PartiallyDisabledGraph::PartiallyDisabledGraph(Graph* graphPtr, GraphStoringPoli
             case GraphStoringPolicy::RAW_POINTER_NON_OWNING:
                 return graphPtr;
             case GraphStoringPolicy::SHARED_POINTER:
-                return std::move(std::shared_ptr<Graph>(graphPtr));
+                return std::shared_ptr<Graph>(graphPtr);
             default:
                 throw std::runtime_error{"PD Graph View error: Unknown storing policy value specified"};        
         return nullptr;
@@ -74,11 +74,15 @@ PartiallyDisabledGraph::PartiallyDisabledGraph(GraphInterface& graph, GraphImplC
         if (pdGraphPtr != nullptr) {
 
             if (pdGraphPtr->getGraphStroingPolicy() == GraphStoringPolicy::RAW_POINTER_OWNING) {
-                Graph* graphImplPtr = &graph.getUnderlyingGraphImpl();
-                m_storingPolicy = GraphStoringPolicy::SHARED_POINTER;
+                Graph* graphImpl = &graph.getUnderlyingGraphImpl();
+                // Allocate the control block before taking over the existing raw ownership.
+                auto owner = std::make_shared<std::unique_ptr<Graph>>();
+                owner->reset(graphImpl);
+                const std::shared_ptr<Graph> sharedGraph(owner, graphImpl);
+                pdGraphPtr->m_graphView = GraphView(sharedGraph);
                 pdGraphPtr->m_storingPolicy = GraphStoringPolicy::SHARED_POINTER;
-                m_graphView = GraphView(std::shared_ptr<Graph>(graphImplPtr));
-                pdGraphPtr->m_graphView = GraphView(std::shared_ptr<Graph>(graphImplPtr));
+                m_graphView = GraphView(sharedGraph);
+                m_storingPolicy = GraphStoringPolicy::SHARED_POINTER;
             } else {
                 m_storingPolicy = pdGraphPtr->m_storingPolicy;
                 m_graphView = GraphView(pdGraphPtr->m_graphView);      
@@ -316,16 +320,11 @@ void PartiallyDisabledGraph::recomputeLeavesIfNeeded() const {
 
 
 Graph* PartiallyDisabledGraph::GraphView::operator->() const {
-    return const_cast<GraphView*>(this)->operator->();
-}
-
-
-// TODO: consider simplifying if such implementation proves inefficient
-Graph* PartiallyDisabledGraph::GraphView::operator->() {
-    BaseClass& thisRefAsBaseClass = static_cast<BaseClass&>(*this);
-    return (std::holds_alternative<Graph*>(thisRefAsBaseClass)) 
-        ? std::get<Graph*>(thisRefAsBaseClass)
-        : std::get<std::shared_ptr<Graph>>(thisRefAsBaseClass).get();
+    const auto& storage = static_cast<const BaseClass&>(*this);
+    if (const auto* borrowed = std::get_if<Graph*>(&storage)) {
+        return *borrowed;
+    }
+    return std::get<std::shared_ptr<Graph>>(storage).get();
 }
 
 #undef _emplaceInQueue

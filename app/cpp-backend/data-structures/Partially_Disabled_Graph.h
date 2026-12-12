@@ -38,7 +38,7 @@ public:
             BaseNeighbourhoodView{owner, N} {}
             
         PartiallyDisabledNeighbourhoodView(const GraphInterface* owner, const VertexAdjSet& N) : 
-            BaseNeighbourhoodView{owner, const_cast<VertexAdjSet&>(N)} {}
+            BaseNeighbourhoodView{owner, N} {}
 
     };
 
@@ -62,12 +62,12 @@ public:
     const Neighbourhood N(uint32_t vIndex) const override;
     Neighbourhood N(uint32_t vIndex) override;
     const Neighbourhood N(const Vertex& v) const override;
-    Neighbourhood N(const Vertex& v) override {return std::move(N(v.index));}
+    Neighbourhood N(const Vertex& v) override {return N(v.index);}
 
     const Neighbourhood NR(uint32_t vIndex) const override;
     Neighbourhood NR(uint32_t vIndex) override;
     const Neighbourhood NR(const Vertex& v) const override;
-    Neighbourhood NR(const Vertex& v) override {return std::move(NR(v.index));}
+    Neighbourhood NR(const Vertex& v) override {return NR(v.index);}
 
     const Vertex& getVertex(uint32_t vIndex) const override {return m_graphView->getVertex(vIndex);}
     Vertex& getVertex(uint32_t vIndex) override {return m_graphView->getVertex(vIndex);}
@@ -137,10 +137,9 @@ protected:
         GraphView(const GraphView& otherGraphView) : BaseClass(static_cast<const BaseClass&>(otherGraphView)) {}
         GraphView(nullptr_t) : BaseClass{static_cast<Graph*>(nullptr)} {}
         GraphView(Graph* graph) : BaseClass{graph} {}
-        GraphView(std::shared_ptr<Graph> graph) : BaseClass{graph} {}
+        GraphView(std::shared_ptr<Graph> graph) : BaseClass{std::move(graph)} {}
 
         Graph* operator->() const;
-        Graph* operator->();
     };
 
     GraphView m_graphView;

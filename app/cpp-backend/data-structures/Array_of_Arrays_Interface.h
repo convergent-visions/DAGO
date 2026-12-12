@@ -29,47 +29,32 @@ T* templatedMemcpy(T* dest, T* source, size_t numToCopy) {
 template <typename T>
 class ArrayOfArraysView;
 
-// TODO: change to allow dynamic resizing (if there is a need to for it)
-// A data structure optimized for cache transfer and random access which holds m arrays storing elements of type T.
-// All sizes of the arrays must be known at construction time ([`n1`, `n2`, ..., `nm`]).
-// Resizing after creation is not possible unless sufficient additional memory was allocated at creation time with `s` or`maxSize`.
-// 
-// This is an interface (a pure virtual) class, which has everything implemented except for memory management.
+/// @brief Exposes fixed-capacity groups stored in a contiguous buffer.
+/// @details Each group has an offset and a live size. The derived type controls
+/// the lifetime of the buffer and metadata.
 template <typename T>
 class ArrayOfArraysInterface {
 
 public: 
 
-    // This class has different naming convention that the rest of the written code 
-    // in order to imitate STL containers (namely std::vector).
-    // This class does not own the memory it points to.
+    /// @brief Borrows a group and observes changes to its live size.
+    /// @details The backing buffer and size entry must outlive the view.
     class NestedArrayView {
     
     public:
     
         friend ArrayOfArraysInterface;
         NestedArrayView() = delete;
-        // NestedArrayView(const NestedArrayView& otherNestedArrayView) :
-        //     m_owner{otherNestedArrayView.m_owner}, 
-        //     m_nestedArrIndex{otherNestedArrayView.m_nestedArrIndex}, 
-        //     m_arrInMemory{otherNestedArrayView.m_arrInMemory}, 
-        //     m_size{otherNestedArrayView.m_size}, 
-        //     m_maxSize{otherNestedArrayView.m_maxSize} {}
-
-        // NestedArrayView& operator=(const NestedArrayView& otherNestedArrayView) {
-        // }
-
-        const T& operator[](size_t i) const {
-            return const_cast<NestedArrayView*>(this)->operator[](i);
+        /// @brief Returns a read-only reference after checking the live size.
+        const T& operator[](size_t index) const {
+            checkIndex(index);
+            return m_arrInMemory[index];
         }
 
-        T& operator[](size_t i) {
-            if (i >= *m_sizePtr) {
-                throw std::runtime_error{
-                    "Nested Array View error: index larger than size"
-                };
-            }
-            return m_arrInMemory[i];
+        /// @brief Returns a writable reference after checking the live size.
+        T& operator[](size_t index) {
+            checkIndex(index);
+            return m_arrInMemory[index];
         }
 
         void push_back(const T& t) {
@@ -169,13 +154,20 @@ public:
 
         T* begin() {return m_arrInMemory;}
 
-        const T* cbegin() const {return const_cast<const T*>(m_arrInMemory);}
+        const T* cbegin() const {return m_arrInMemory;}
 
         T* end() {return m_arrInMemory + (*m_sizePtr);}
 
-        const T* cend() const {return const_cast<const T*>(m_arrInMemory + (*m_sizePtr));}
+        const T* cend() const {return m_arrInMemory + *m_sizePtr;}
 
     private:    
+
+        /// @brief Checks whether the index belongs to the current group.
+        void checkIndex(size_t index) const {
+            if (index >= *m_sizePtr) {
+                throw std::runtime_error{"Nested Array View error: index larger than size"};
+            }
+        }
 
         // This constructor should only ever be called by the ArrayOfArraysInterface class methods.
         NestedArrayView(ArrayOfArraysInterface* owner, size_t nestedArrIndex, T* arrInMemory, size_t& size, size_t maxSize) :
@@ -243,6 +235,7 @@ public:
         return maxSizesStorageRef.checkMaxSizeForArray(arrIndex);
     }
 
+    /// @brief Borrows the group at the given index with access to its live size.
     NestedArrayView getNestedArrayView(size_t arrIndex) {
         auto& arraysOfTsSizesRef = *m_arraysOfTsSizes;
         if (arrIndex >= arraysOfTsSizesRef.size()) {
@@ -251,7 +244,6 @@ public:
                 std::to_string(arrIndex) + " is too large"
             };
         }
-        // std::cout << "Arr index: " << arrIndex << " " << &arraysOfTsSizesRef[arrIndex] << "\n";
         return NestedArrayView(this, arrIndex, m_linearizedMemory + (*m_memoryOffsets)[arrIndex], arraysOfTsSizesRef[arrIndex], getMaxSizeOfArr(arrIndex));
     }
 

@@ -1,19 +1,19 @@
 #include "Graph.h"
 
-#include "Partially_Disabled_Graph.h"
+#include <stdexcept>
 
 namespace data_structures {
 
-Graph::Graph(uint32_t numberOfVertex, const ArgEdgeList& edgeList, bool isDirected) :
+Graph::Graph(uint32_t vertexCount, const ArgEdgeList& edgeList, bool isDirected) :
     GraphInterface{}, m_isDirected{isDirected} {
 
-    m_V.reserve(numberOfVertex);
-    for (size_t i=0; i<numberOfVertex; ++i) {
+    m_V.reserve(vertexCount);
+    for (size_t i=0; i<vertexCount; ++i) {
         m_V.emplace_back(i);
     }
 
-    m_E = AdjList(numberOfVertex, VertexAdjSet{});
-    m_ER = AdjList(numberOfVertex, VertexAdjSet{});
+    m_E = AdjList(vertexCount, VertexAdjSet{});
+    m_ER = AdjList(vertexCount, VertexAdjSet{});
     if (m_isDirected) {
         for (const auto [u, v] : edgeList) {
             m_E[u].emplace(v);
@@ -34,16 +34,16 @@ Graph::Graph(uint32_t numberOfVertex, const ArgEdgeList& edgeList, bool isDirect
 }
 
 
-Graph::Graph(uint32_t numberOfVertex, const ArgAdjList& adjList, bool isDirected) :
+Graph::Graph(uint32_t vertexCount, const ArgAdjList& adjList, bool isDirected) :
     GraphInterface{}, m_isDirected{isDirected} {
 
-    m_V.reserve(numberOfVertex);
-    for (size_t i=0; i<numberOfVertex; ++i) {
+    m_V.reserve(vertexCount);
+    for (size_t i=0; i<vertexCount; ++i) {
         m_V.emplace_back(i);
     }
 
-    m_E = AdjList(numberOfVertex, VertexAdjSet{});
-    m_ER = AdjList(numberOfVertex, VertexAdjSet{});
+    m_E = AdjList(vertexCount, VertexAdjSet{});
+    m_ER = AdjList(vertexCount, VertexAdjSet{});
     if (m_isDirected) {
         for (size_t u=0; u<adjList.size(); ++u) {
             for (const auto v : adjList[u]) {
