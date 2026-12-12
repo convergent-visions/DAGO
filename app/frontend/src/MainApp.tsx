@@ -5,6 +5,7 @@ import { initialPointPositions, initialLinks } from "./demo-graph";
 import { AppContext } from "./context/AppContext";
 
 import type { AnalysisResult, GraphNode } from "./graph/types";
+import { isUserAbort } from "./utils/errors";
 import AnalysisPanel from "./components/analysispanel/AnalysisPanel";
 import LeftSidebar from "./components/leftsidebar/LeftSidebar";
 import ToolTip from "./components/ToolTip";
@@ -187,16 +188,7 @@ export default function MainApp() {
       await loader.handleExport();
     } catch (e) {
       // user cancelled save dialog -> ignore
-      if (
-        (e instanceof DOMException && e.name === "AbortError") ||
-        (e instanceof Error && e.name === "AbortError") ||
-        (typeof e === "object" &&
-          e !== null &&
-          "message" in e &&
-          String((e as any).message).includes("The user aborted a request"))
-      ) {
-        return;
-      }
+      if (isUserAbort(e)) return;
 
       toast.showError(e instanceof Error ? e.message : "Export failed");
     }
@@ -206,16 +198,7 @@ export default function MainApp() {
     try {
       await loader.handleExportHtml();
     } catch (e) {
-      if (
-        (e instanceof DOMException && e.name === "AbortError") ||
-        (e instanceof Error && e.name === "AbortError") ||
-        (typeof e === "object" &&
-          e !== null &&
-          "message" in e &&
-          String((e as any).message).includes("The user aborted a request"))
-      ) {
-        return;
-      }
+      if (isUserAbort(e)) return;
 
       toast.showError(e instanceof Error ? e.message : "HTML export failed");
     }

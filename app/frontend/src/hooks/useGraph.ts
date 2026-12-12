@@ -658,9 +658,9 @@ export function useGraph(
     window.addEventListener("pointercancel", onUp, { passive: true, capture: true });
 
     return () => {
-      window.removeEventListener("pointermove", onMove, { capture: true } as any);
-      window.removeEventListener("pointerup", onUp, { capture: true } as any);
-      window.removeEventListener("pointercancel", onUp, { capture: true } as any);
+      window.removeEventListener("pointermove", onMove, { capture: true });
+      window.removeEventListener("pointerup", onUp, { capture: true });
+      window.removeEventListener("pointercancel", onUp, { capture: true });
 
       if (dragTooltipRafRef.current != null) {
         cancelAnimationFrame(dragTooltipRafRef.current);

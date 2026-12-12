@@ -1,5 +1,6 @@
 import React from "react";
 import type { CommentItem } from "./useComments";
+import { errMessage } from "../utils/errors";
 import type { GraphNode } from "../graph/types";
 import type { GraphColors } from "../graph/types";
 import {
@@ -32,19 +33,32 @@ type GraphConfig = {
   maskedLinkOpacity: number;
 };
 
-function errMessage(e: unknown, fallback: string) {
-  if (e instanceof Error) return e.message || fallback;
-  if (typeof e === "string") return e;
-  return fallback;
-}
+/**
+ * The slice of the File System Access API this module uses. lib.dom does not
+ * declare it, and Firefox and Safari do not implement it, hence the fallback
+ * branch in saveBlobToFile.
+ */
+type SaveFilePickerWindow = Window & {
+  showSaveFilePicker?: (options: {
+    suggestedName?: string;
+    types?: Array<{ description: string; accept: Record<string, string[]> }>;
+  }) => Promise<{
+    createWritable: () => Promise<{
+      write: (data: Blob) => Promise<void>;
+      close: () => Promise<void>;
+    }>;
+  }>;
+};
 
 async function saveBlobToFile(blob: Blob, filename: string, description: string, accept: Record<string, string[]>) {
-  if ((window as any).showSaveFilePicker) {
+  const picker = window as SaveFilePickerWindow;
+
+  if (picker.showSaveFilePicker) {
     const opts = {
       suggestedName: filename,
       types: [{ description, accept }],
     };
-    const handle = await (window as any).showSaveFilePicker(opts);
+    const handle = await picker.showSaveFilePicker(opts);
     const writable = await handle.createWritable();
     await writable.write(blob);
     await writable.close();
@@ -404,13 +418,15 @@ export function useGraphLoader(params: {
             return;
           }
 
-          const hasLayout = vertices.every(
-            (v: any) =>
-              Array.isArray(v?.pos) &&
-              v.pos.length === 2 &&
-              typeof v.pos[0] === "number" &&
-              typeof v.pos[1] === "number"
-          );
+          const hasLayout = vertices.every((vertex) => {
+            const pos = (vertex as { pos?: unknown } | null)?.pos;
+            return (
+              Array.isArray(pos) &&
+              pos.length === 2 &&
+              typeof pos[0] === "number" &&
+              typeof pos[1] === "number"
+            );
+          });
 
           resolve(hasLayout);
         } catch {
