@@ -1,5 +1,6 @@
 import { API_BASE, fetchJson } from "./base";
 import type { CommentItem } from "../../hooks/useComments";
+import type { AnalysisResult, ExportGraphPayload } from "../types";
 
 /**
  * Layout the backend should compute. Hierarchical is the default; radial is
@@ -69,13 +70,13 @@ export async function loadGraphByHash(hash: string) {
 
 /** Fetches the full graph for JSON or standalone-HTML export. */
 export async function exportGraph(uuid: string) {
-  return fetchJson<any>(`${API_BASE}/export_graph/${uuid}`);
+  return fetchJson<ExportGraphPayload>(`${API_BASE}/export_graph/${uuid}`);
 }
 
 /** Runs backend graph analysis. Accepts null only to fail fast with a message. */
 export async function analyzeGraph(uuid: string | null) {
   if (!uuid) throw new Error("No graph uuid");
-  return fetchJson<any>(`${API_BASE}/analyze_graph/${uuid}`, { method: "POST" });
+  return fetchJson<AnalysisResult>(`${API_BASE}/analyze_graph/${uuid}`, { method: "POST" });
 }
 
 /**
@@ -248,6 +249,16 @@ export type SaveGraphBody = {
   group_password?: string;
 };
 
+/**
+ * Fields the config endpoint accepts from this app. The backend also allows
+ * incremental variants (favorite_add, comment_remove, vertices, name), which no
+ * caller uses: the sync hook always replaces both lists at once.
+ */
+export type GraphConfigUpdate = {
+  favorites: number[];
+  comments: CommentItem[];
+};
+
 export type SaveGraphResult = {
   hash: string;
   // Set only for graphs saved without a group, those are removed after a while.
@@ -269,8 +280,12 @@ export async function saveGraphToDb(uuid: string | null, body: SaveGraphBody) {
  * serialises these writes itself rather than aborting in-flight ones, so
  * `signal` is currently unused by every caller.
  */
-export async function updateGraphConfig(hash: string, payload: any, signal?: AbortSignal) {
-  return fetchJson<any>(`${API_BASE}/update_graph_config/${hash}`, {
+export async function updateGraphConfig(
+  hash: string,
+  payload: GraphConfigUpdate,
+  signal?: AbortSignal
+) {
+  return fetchJson<{ status: string }>(`${API_BASE}/update_graph_config/${hash}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),

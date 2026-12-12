@@ -15,6 +15,66 @@ export type GraphColors = {
 /** A colour in the 0..1-per-channel form Cosmos expects, not 0..255. */
 export type RGBA = [number, number, number, number];
 
+/** Min/avg/median/max for one degree direction, as the analysis endpoint reports it. */
+export type DegreeStats = { min: number; avg: number; median?: number; max: number };
+
+/**
+ * What /analyze_graph returns. Almost everything is optional because the
+ * backend grew the payload over time and older saved graphs predate the newer
+ * metrics; the panel renders whichever fields are present.
+ */
+export interface AnalysisResult {
+  basic?: {
+    n_vertices: number;
+    n_edges: number;
+
+    roots?: { count: number; pct: number };
+    sinks?: { count: number; pct: number };
+
+    n_roots?: number;
+    n_sinks?: number;
+
+    isolated_vertices?: number;
+    n_isolated?: number;
+
+    multi_parent?: { count: number; pct: number };
+    multi_parent_vertices?: number;
+    multi_parent_pct?: number;
+
+    multi_child?: { count: number; pct: number };
+    chain_vertices?: { count: number; pct: number };
+
+    in_degree?: DegreeStats;
+    out_degree?: DegreeStats;
+
+    avg_nonzero_in_degree?: number;
+    avg_nonzero_out_degree?: number;
+
+    density?: number;
+    max_possible_edges?: number;
+
+    top_in_degree_vertices?: Array<{ vertex: number; in_degree: number }>;
+    top_out_degree_vertices?: Array<{ vertex: number; out_degree: number }>;
+  };
+  hierarchy_levels?: Record<string, number>;
+}
+
+/** One vertex in an /export_graph payload: position, neighbours, and its own properties. */
+export type ExportGraphVertex = {
+  index: number;
+  N: number[];
+  pos: [number, number];
+  name?: string;
+  [key: string]: unknown;
+};
+
+export type ExportGraphPayload = {
+  name: string;
+  num_of_vertices: number;
+  vertices: ExportGraphVertex[];
+  point_size?: number;
+};
+
 /**
  * A node as the app passes it around: the fields every consumer relies on plus
  * whatever vertex properties the source graph carried.

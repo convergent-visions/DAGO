@@ -2,21 +2,7 @@ import cosmosLib from "@cosmograph/cosmos/dist/index.min.js?raw";
 import viewerScript from "./standaloneViewer.js?raw";
 import { DEFAULT_BACKGROUND_BY_THEME, DEFAULT_GRAPH_COLORS } from "../config";
 import { hexToRgba01 } from "../utils/color";
-
-export type ExportGraphVertex = {
-  index: number;
-  N: number[];
-  pos: [number, number];
-  name?: string;
-  [key: string]: unknown;
-};
-
-export type ExportGraphPayload = {
-  name: string;
-  num_of_vertices: number;
-  vertices: ExportGraphVertex[];
-  point_size?: number;
-};
+import type { ExportGraphPayload } from "../types";
 
 // Prevents embedded graph data (e.g. node names/properties) from breaking
 // out of the inline <script> tag it's serialized into.

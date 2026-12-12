@@ -1,5 +1,6 @@
 import React from "react";
-import type { AnalysisResult, NodeRef } from "./types";
+import type { NodeRef } from "./types";
+import type { AnalysisResult } from "../../graph/types";
 import { fmtNum, fmtPct } from "./utils";
 import { Chip } from "./Chip";
 import { StatRow } from "./StatRow";

@@ -1,5 +1,5 @@
 import React from "react";
-import type { DegreeStats } from "./types";
+import type { DegreeStats } from "../../graph/types";
 import { fmtNum } from "./utils";
 
 export const DegreeCard: React.FC<{

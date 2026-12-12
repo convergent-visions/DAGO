@@ -4,7 +4,7 @@ import { initialPointPositions, initialLinks } from "./demo-graph";
 
 import { AppContext } from "./context/AppContext";
 
-import type { GraphNode } from "./graph/types";
+import type { AnalysisResult, GraphNode } from "./graph/types";
 import AnalysisPanel from "./components/analysispanel/AnalysisPanel";
 import LeftSidebar from "./components/leftsidebar/LeftSidebar";
 import ToolTip from "./components/ToolTip";
@@ -66,7 +66,7 @@ export default function MainApp() {
   const [links, setLinks] = useState<Float32Array>(new Float32Array(initialLinks));
 
   const [selectedNode, setSelectedNode] = useState<GraphNode | null>(null);
-  const [analysisResult, setAnalysisResult] = useState<any | null>(null);
+  const [analysisResult, setAnalysisResult] = useState<AnalysisResult | null>(null);
   const analysisRequestRef = useRef(0);
 
   const [graphConfig, setGraphConfig] = useState<GraphConfig>({
