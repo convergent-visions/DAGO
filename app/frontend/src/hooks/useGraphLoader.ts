@@ -1,6 +1,11 @@
 import React from "react";
 import type { CommentItem } from "./useComments";
 import { errMessage } from "../utils/errors";
+import {
+  readGraphHashFromUrl,
+  setGraphHashInUrl,
+  clearHashInUrl,
+} from "../graph/url";
 import { useGraphGroups } from "./useGraphGroups";
 import { useGraphExport } from "./useGraphExport";
 import type { GraphNode } from "../graph/types";
@@ -101,18 +106,6 @@ export function useGraphLoader(params: {
   const [categories, setCategories] = React.useState<string[] | null>(null);
   const [currentCategory, setCurrentCategory] = React.useState<string | null>(null);
 
-  const setGraphHashInUrl = React.useCallback((hash: string) => {
-    const url = new URL(window.location.href);
-    url.searchParams.set("g", hash);
-    window.history.replaceState(null, "", url.toString());
-  }, []);
-
-  const clearHashInUrl = React.useCallback(() => {
-    const url = new URL(window.location.href);
-    url.searchParams.delete("g");
-    url.hash = "";
-    window.history.replaceState(null, "", url.toString());
-  }, []);
 
   /**
    * Pushes a freshly loaded graph into every piece of state that describes it,
@@ -171,8 +164,6 @@ export function useGraphLoader(params: {
       setCommentsFromGraph,
       setPrevFromLoaded,
       markSyncInitialized,
-      setGraphHashInUrl,
-      clearHashInUrl,
       fitView,
       onGraphLoaded,
     ]
@@ -185,10 +176,7 @@ export function useGraphLoader(params: {
     if (autoLoadStartedRef.current) return;
     autoLoadStartedRef.current = true;
 
-    const params = new URLSearchParams(window.location.search);
-    const byQuery = params.get("g");
-    const byHash = window.location.hash ? window.location.hash.slice(1) : null;
-    const g = byQuery || byHash;
+    const g = readGraphHashFromUrl();
     if (!g) return;
 
     setLoading(true);
@@ -275,7 +263,6 @@ export function useGraphLoader(params: {
       currentGraphHash,
       setCurrentGraphHash,
       markSyncInitialized,
-      clearHashInUrl,
     ]
   );
 
@@ -340,7 +327,7 @@ export function useGraphLoader(params: {
         setSaveModalLoading(false);
       }
     },
-    [currentGraphUUID, setCurrentGraphHash, setGraphHashInUrl]
+    [currentGraphUUID, setCurrentGraphHash]
   );
 
   // Both are independent of the loading machinery and are composed in rather
@@ -491,7 +478,7 @@ export function useGraphLoader(params: {
         setLoading(false);
       }
     },
-    [currentGraphUUID, fitView, setInitialLayout, setLinks, setNodeNames, setPointPositions, setSelectedNode, setCurrentGraphHash, clearHashInUrl, markSyncInitialized, setPrevFromLoaded, clearFavorites, setCommentsFromGraph, onGraphLoaded]
+    [currentGraphUUID, fitView, setInitialLayout, setLinks, setNodeNames, setPointPositions, setSelectedNode, setCurrentGraphHash, markSyncInitialized, setPrevFromLoaded, clearFavorites, setCommentsFromGraph, onGraphLoaded]
   );
 
   // export / analyze
