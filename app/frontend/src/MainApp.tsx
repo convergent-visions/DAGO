@@ -8,7 +8,7 @@ import type { AnalysisResult, GraphNode } from "./graph/types";
 import { isUserAbort } from "./utils/errors";
 import AnalysisPanel from "./components/analysispanel/AnalysisPanel";
 import LeftSidebar from "./components/leftsidebar/LeftSidebar";
-import ToolTip from "./components/ToolTip";
+import TooltipLayer from "./components/TooltipLayer";
 import FocusedNodesList from "./components/FocusedNodesList";
 import LoadingModal from "./components/modals/LoadingModal";
 import RightSidebar from "./components/rightsidebar/RightSidebar";
@@ -100,8 +100,24 @@ export default function MainApp() {
   const comments = useComments();
 
   // Graph engine
-  const { resetGraphInteraction, fitView, selectNodeByIndex, tooltips, hoverTooltip, highlightSearchResults, highlightResultHover, startDragFromTooltip, addToFocusedNodes, removeFromFocusedNodes, clearFocusedNodes } =
+  const { resetGraphInteraction, fitView, selectNodeByIndex, tooltipStore, highlightSearchResults, highlightResultHover, startDragFromTooltip, addToFocusedNodes, removeFromFocusedNodes, clearFocusedNodes } =
     useGraph(graphRef, pointPositions, links, setSelectedNode, graphConfig, nodeNames || undefined, focusMode, focusedNodeIndices, setFocusedNodeIndices, parentChildrenCacheRef, highlightPathToRoot);
+
+  /**
+   * Clicking a pinned tooltip selects its node, or adds it to the focus set
+   * when focus mode is on and it is not in there yet.
+   */
+  const handleTooltipClick = React.useCallback(
+    (index: number) => {
+      if (focusMode !== "on" || focusedNodeIndices.has(index)) {
+        selectNodeByIndex(index, { zoom: false });
+        return;
+      }
+
+      void addToFocusedNodes(index);
+    },
+    [focusMode, focusedNodeIndices, selectNodeByIndex, addToFocusedNodes]
+  );
 
   /**
    * Handlers for the search, favorites and analysis lists.
@@ -456,39 +472,11 @@ export default function MainApp() {
           <WelcomeScreen onLoadClick={handleLoadClick} />
         )}
 
-        {tooltips.map((tt) => (
-          <ToolTip
-            key={tt.index}
-            visible
-            x={tt.x}
-            y={tt.y}
-            content={tt.content}
-            onPointerDown={(e) => startDragFromTooltip(tt.index, e)}
-            onClick={() => {
-              if (focusMode !== "on") {
-                selectNodeByIndex(tt.index, { zoom: false });
-                return;
-              }
-
-              if (focusedNodeIndices.has(tt.index)) {
-                selectNodeByIndex(tt.index, { zoom: false });
-                return;
-              }
-
-              void addToFocusedNodes(tt.index);
-            }}
-          />
-        ))}
-
-        {hoverTooltip && (
-          <ToolTip
-            key={`hover-${hoverTooltip.index}`}
-            visible={true}
-            x={hoverTooltip.x}
-            y={hoverTooltip.y}
-            content={<strong>{hoverTooltip.content}</strong>}
-          />
-        )}
+        <TooltipLayer
+          store={tooltipStore}
+          onTooltipPointerDown={startDragFromTooltip}
+          onTooltipClick={handleTooltipClick}
+        />
 
         {focusMode === "on" && (
           <div className="absolute left-1/2 top-4 z-50 -translate-x-1/2">

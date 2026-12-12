@@ -5,7 +5,6 @@ import {
   useContext,
   useEffect,
   useRef,
-  useState,
   useMemo,
 } from "react";
 import { Graph, GraphConfigInterface } from "@cosmograph/cosmos";
@@ -19,8 +18,8 @@ import { buildParentsByNode, computeParentsChildren, computeShortestPathToRoot }
 import {
   computePinnedTooltips,
   computeHoverTooltip,
-  type NodeTooltip,
 } from "../graph/tooltips/positions";
+import { createTooltipStore, type TooltipStore } from "../graph/tooltips/store";
 import { applyGraphColors } from "../graph/render/applyColors";
 import type { GraphColors } from "../graph/types";
 
@@ -63,8 +62,11 @@ export function useGraph(
 
   const namesCacheRef = useRef<Map<number, string>>(new Map());
 
-  const [tooltips, setTooltips] = useState<NodeTooltip[]>([]);
-  const [hoverTooltip, setHoverTooltip] = useState<NodeTooltip | null>(null);
+  // Tooltip positions live in a store, not in state: they change on every zoom
+  // frame and on pointer movement, and state here would re-render the caller.
+  const tooltipStoreRef = useRef<TooltipStore | null>(null);
+  if (!tooltipStoreRef.current) tooltipStoreRef.current = createTooltipStore();
+  const tooltipStore = tooltipStoreRef.current;
 
   const highlightTokenRef = useRef(0);
   const selectionRequestRef = useRef(0);
@@ -241,7 +243,7 @@ export function useGraph(
     const el = graphRef.current;
 
     if (!g || !el) {
-      setTooltips([]);
+      tooltipStore.setPinned([]);
       return;
     }
 
@@ -253,10 +255,10 @@ export function useGraph(
       );
     }
 
-    setTooltips(
+    tooltipStore.setPinned(
       computePinnedTooltips(g, el, indicesToShow, getName)
     );
-  }, [graphRef, getName]);
+  }, [graphRef, getName, tooltipStore]);
 
   const requestTooltipsRecompute = useCallback(() => {
     if (dragTooltipRafRef.current != null) return;
@@ -275,9 +277,9 @@ export function useGraph(
       const tt = computeHoverTooltip(g, el, index, getName, pointPos);
       if (!tt) return;
 
-      setHoverTooltip(tt);
+      tooltipStore.setHover(tt);
     },
-    [graphRef, getName]
+    [graphRef, getName, tooltipStore]
   );
 
   /* -------------------------------------------------------------------------- */
@@ -327,7 +329,7 @@ export function useGraph(
       const hoverIdx = hoverIndexRef.current;
       if (hoverIdx != null && highlightedIndicesRef.current.includes(hoverIdx)) {
         hoverIndexRef.current = null;
-        setHoverTooltip(null);
+        tooltipStore.setHover(null);
       }
 
       const zoomToSelected = opts?.zoomToSelected ?? false;
@@ -336,7 +338,7 @@ export function useGraph(
         const zoomDuration = 700;
         const zoomScale = 30;
 
-        setTooltips([]);
+        tooltipStore.setPinned([]);
 
         const token = ++highlightTokenRef.current;
 
@@ -352,7 +354,7 @@ export function useGraph(
         recomputeTooltipsPositions();
       }
     },
-    [recomputeTooltipsPositions]
+    [recomputeTooltipsPositions, tooltipStore]
   );
 
   // Trigger color re-application when focused nodes or focus mode changes
@@ -412,11 +414,11 @@ export function useGraph(
     setSelectedNode(null);
     selectedIndexRef.current = null;
     highlightedIndicesRef.current = [];
-    setTooltips([]);
+    tooltipStore.setPinned([]);
 
     const { parents, children } = computeParentsChildren([], linksRef.current);
     void applyColors([], parents, children, { zoomToSelected: false });
-  }, [applyColors, setSelectedNode]);
+  }, [applyColors, setSelectedNode, tooltipStore]);
 
   const selectNodeByIndex = useCallback(
     async (index?: number, options?: { zoom?: boolean }) => {
@@ -723,7 +725,7 @@ export function useGraph(
 
         if (index == null || !pointPos) {
           hoverIndexRef.current = null;
-          setHoverTooltip(null);
+          tooltipStore.setHover(null);
           return;
         }
 
@@ -732,13 +734,13 @@ export function useGraph(
           !focusedNodeIndicesRef.current.has(index)
         ) {
           hoverIndexRef.current = null;
-          setHoverTooltip(null);
+          tooltipStore.setHover(null);
           return;
         }
 
         if (hasPinnedTooltip(index)) {
           hoverIndexRef.current = null;
-          setHoverTooltip(null);
+          tooltipStore.setHover(null);
           return;
         }
 
@@ -750,7 +752,7 @@ export function useGraph(
 
       onPointMouseOut: () => {
         hoverIndexRef.current = null;
-        setHoverTooltip(null);
+        tooltipStore.setHover(null);
       },
 
       onZoom: () => recomputeTooltipsPositions(),
@@ -768,7 +770,7 @@ export function useGraph(
 
         if (hasPinnedTooltip(hoverIdx)) {
           hoverIndexRef.current = null;
-          setHoverTooltip(null);
+          tooltipStore.setHover(null);
           return;
         }
 
@@ -898,15 +900,14 @@ export function useGraph(
     hoverIndexRef.current = null;
     focusPathNodeIndicesRef.current = new Set();
     focusPathEdgeIndicesRef.current = new Set();
-    setHoverTooltip(null);
-  }, [clearSelection, clearFocusedNodes]);
+    tooltipStore.setHover(null);
+  }, [clearSelection, clearFocusedNodes, tooltipStore]);
 
   return {
     resetGraphInteraction,
     fitView,
     selectNodeByIndex,
-    tooltips,
-    hoverTooltip,
+    tooltipStore,
     highlightSearchResults,
     highlightResultHover,
     startDragFromTooltip,
