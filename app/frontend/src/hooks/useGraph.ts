@@ -878,7 +878,7 @@ export function useGraph(
         clearSelection();
       }
     },
-    [setFocusedNodeIndices, parentChildrenCacheRef]
+    [setFocusedNodeIndices, parentChildrenCacheRef, clearSelection]
   );
 
   const clearFocusedNodes = useCallback(() => {
