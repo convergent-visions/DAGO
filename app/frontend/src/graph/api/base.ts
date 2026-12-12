@@ -5,11 +5,6 @@
  */
 export const API_BASE = "/api";
 
-export type ApiError = {
-  message: string;
-  status: number;
-};
-
 /**
  * Pulls a human-readable message out of a failed response, trying the `error`
  * then `message` field, and falling back to the status code when the body is
