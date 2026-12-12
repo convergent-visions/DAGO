@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Trash2, Edit2, Save, X } from "lucide-react";
 import { useComments } from "../../hooks/useComments";
 import type { GraphNode } from "../../graph/types";
+import { useNodeList } from "./NodeListContext";
 
 const formatTime = (ts: number) => {
   try {
@@ -12,17 +13,9 @@ const formatTime = (ts: number) => {
   }
 };
 
-interface CommentsPanelProps {
-  onSelectNode: (node: GraphNode) => void;
-  onHoverResultCard?: (node?: GraphNode) => void;
-  nodeNames?: string[] | null;
-}
+const CommentsPanel: React.FC = () => {
+  const { onSelectNode, onHoverResultCard, nodeNames } = useNodeList();
 
-const CommentsPanel: React.FC<CommentsPanelProps> = ({
-  onSelectNode,
-  onHoverResultCard,
-  nodeNames,
-}) => {
   const { getAllSorted, removeComment, editComment } = useComments();
   const comments = getAllSorted();
 

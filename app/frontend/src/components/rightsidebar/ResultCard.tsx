@@ -4,18 +4,15 @@ import type { GraphNode } from "../../graph/types";
 import { useFavorites } from "../../hooks/useFavorites";
 import { useComments } from "../../hooks/useComments";
 import CommentModal from "../modals/CommentModal";
+import { useNodeList } from "./NodeListContext";
 
 export interface ResultCardProps {
   node: GraphNode;
-  onSelect: (n: GraphNode) => void;
-  onHoverResultCard?: (node?: GraphNode) => void;
 }
 
-const ResultCard: React.FC<ResultCardProps> = ({
-  node,
-  onSelect,
-  onHoverResultCard,
-}) => {
+const ResultCard: React.FC<ResultCardProps> = ({ node }) => {
+  const { onSelectNode, onHoverResultCard } = useNodeList();
+
   const hoveredRef = useRef(false);
   const hoverCallbackRef = useRef(onHoverResultCard);
   hoverCallbackRef.current = onHoverResultCard;
@@ -52,7 +49,7 @@ const ResultCard: React.FC<ResultCardProps> = ({
   return (
     <>
       <li
-        onClick={() => onSelect(node)}
+        onClick={() => onSelectNode(node)}
         onMouseEnter={() => {
           hoveredRef.current = true;
           onHoverResultCard?.(node);

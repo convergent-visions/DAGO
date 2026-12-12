@@ -6,6 +6,7 @@ import { SearchPanel } from "./SearchPanel";
 import { FavoritesPanel } from "./FavoritesPanel";
 import CommentsPanel from "./CommentsPanel";
 import { useResizableSidebar } from "../../hooks/useResizableSidebar";
+import { NodeListContext, type NodeListActions } from "./NodeListContext";
 
 type TabKey = "search" | "favorites" | "comments";
 
@@ -80,6 +81,11 @@ const RightSidebar: React.FC<RightSidebarProps> = ({
       ? "tab-favorites"
       : "tab-comments";
 
+  const nodeListActions: NodeListActions = React.useMemo(
+    () => ({ onSelectNode, onHoverResultCard, nodeNames }),
+    [onSelectNode, onHoverResultCard, nodeNames]
+  );
+
   return (
     <div
       className={[
@@ -122,35 +128,24 @@ const RightSidebar: React.FC<RightSidebarProps> = ({
         } overflow-x-visible`}
         aria-hidden={!expanded}
       >
-        {activeTab === "search" && (
-          <SearchPanel
-            results={results}
-            onSearch={onSearch}
-            onSelectNode={onSelectNode}
-            error={error}
-            onOptionsChange={onOptionsChange}
-            filters={filters ?? []}
-            onRemoveFilter={onRemoveFilter}
-            onHoverResultCard={onHoverResultCard}
-          />
-        )}
+        <NodeListContext.Provider value={nodeListActions}>
+          {activeTab === "search" && (
+            <SearchPanel
+              results={results}
+              onSearch={onSearch}
+              error={error}
+              onOptionsChange={onOptionsChange}
+              filters={filters ?? []}
+              onRemoveFilter={onRemoveFilter}
+            />
+          )}
 
-        {activeTab === "favorites" && (
-          <FavoritesPanel
-            favorites={favoriteIndices}
-            onSelectNode={onSelectNode}
-            onHoverResultCard={onHoverResultCard}
-            nodeNames={nodeNames}
-          />
-        )}
+          {activeTab === "favorites" && (
+            <FavoritesPanel favorites={favoriteIndices} />
+          )}
 
-        {activeTab === "comments" && (
-          <CommentsPanel
-            onSelectNode={onSelectNode}
-            onHoverResultCard={onHoverResultCard}
-            nodeNames={nodeNames}
-          />
-        )}
+          {activeTab === "comments" && <CommentsPanel />}
+        </NodeListContext.Provider>
       </div>
     </div>
   );

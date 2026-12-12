@@ -1,20 +1,15 @@
 import React, { useMemo } from "react";
 import ResultsList from "./ResultsList";
+import { useNodeList } from "./NodeListContext";
 import type { GraphNode } from "../../graph/types";
 
 interface FavoritesPanelProps {
   favorites: number[];
-  onSelectNode: (node: GraphNode) => void;
-  onHoverResultCard?: (node?: GraphNode) => void;
-  nodeNames?: string[] | null;
 }
 
-export const FavoritesPanel: React.FC<FavoritesPanelProps> = ({
-  favorites,
-  onSelectNode,
-  onHoverResultCard,
-  nodeNames,
-}) => {
+export const FavoritesPanel: React.FC<FavoritesPanelProps> = ({ favorites }) => {
+  const { nodeNames } = useNodeList();
+
   // Memoized so the cards below keep the same node objects between renders;
   // ResultCard is memoized and a fresh array of fresh objects defeated it.
   const favoriteNodes: GraphNode[] = useMemo(
@@ -56,12 +51,7 @@ export const FavoritesPanel: React.FC<FavoritesPanelProps> = ({
       {/* CONTENT */}
       <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3">
         {favoriteNodes.length > 0 && (
-          <ResultsList
-            type="favorites"
-            items={favoriteNodes}
-            onSelectNode={onSelectNode}
-            onHoverResultCard={onHoverResultCard}
-          />
+          <ResultsList type="favorites" items={favoriteNodes} />
         )}
       </div>
     </div>
