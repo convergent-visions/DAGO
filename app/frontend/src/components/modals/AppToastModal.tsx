@@ -1,15 +1,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { X, AlertTriangle, Info } from "lucide-react";
 import { MODAL_LAYER_CLASS } from "./Modal";
-
-export type ToastKind = "error" | "info";
-
-export type ToastState = {
-  open: boolean;
-  kind: ToastKind;
-  title?: string;
-  message: string;
-};
+import type { ToastState } from "../../hooks/useAppToast";
 
 type Props = {
   state: ToastState;

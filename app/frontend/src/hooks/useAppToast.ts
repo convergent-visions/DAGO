@@ -1,5 +1,15 @@
 import { useCallback, useState } from "react";
-import type { ToastKind, ToastState } from "../components/modals/AppToastModal";
+
+/** The two kinds of toast the app raises. */
+export type ToastKind = "error" | "info";
+
+/** The toast currently on screen, or a closed one. */
+export type ToastState = {
+  open: boolean;
+  kind: ToastKind;
+  title?: string;
+  message: string;
+};
 
 const initial: ToastState = {
   open: false,
