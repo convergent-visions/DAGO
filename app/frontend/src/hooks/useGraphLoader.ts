@@ -8,6 +8,7 @@ import {
 } from "../graph/url";
 import { useGraphGroups } from "./useGraphGroups";
 import { useGraphExport } from "./useGraphExport";
+import { useGraphSave } from "./useGraphSave";
 import type { GraphNode } from "../graph/types";
 import type { GraphDataApi } from "./useGraphData";
 import {
@@ -21,12 +22,10 @@ import {
   makeGraphStructure,
   recomputeLayout as recomputeLayoutApi,
   changeCategory as changeCategoryApi,
-  saveGraphToDb,
   type LayoutType,
   type LayoutOverrides,
   type LoadedGraph,
   type GraphProgressEvent,
-  type SaveGraphBody,
 } from "../graph/api/graphs";
 
 export function useGraphLoader(params: {
@@ -72,7 +71,6 @@ export function useGraphLoader(params: {
   // fresh object every render, so depending on it would break the stability of
   // every callback below. The individual setters and applyGraphData are stable.
   const {
-    graphConfig,
     applyGraphData,
     setCurrentGraphHash,
     setPointPositions,
@@ -93,13 +91,6 @@ export function useGraphLoader(params: {
 
   const [loadFromDbError, setLoadFromDbError] = React.useState<string | null>(null);
   const [loadFromDbLoading, setLoadFromDbLoading] = React.useState(false);
-
-  const [saveModalHash, setSaveModalHash] = React.useState<string | null>(null);
-  const [saveModalExpiresInDays, setSaveModalExpiresInDays] = React.useState<
-    number | null
-  >(null);
-  const [saveModalError, setSaveModalError] = React.useState<string | null>(null);
-  const [saveModalLoading, setSaveModalLoading] = React.useState(false);
 
   const [layoutOverrides, setLayoutOverrides] = React.useState<LayoutOverrides>({});
 
@@ -276,64 +267,16 @@ export function useGraphLoader(params: {
     }
   }, [applyLoadedGraph]);
 
-  // save to db (prepare base body)
-  const handleSaveToDb = React.useCallback(
-    async (groupName?: string, password?: string) => {
-      try {
-        setSaveModalLoading(true);
-        setSaveModalError(null);
-        setSaveModalHash(null);
-
-        const body: SaveGraphBody = {
-          canvas_positions: [],
-          links: [],
-          graph_hash: currentGraphHash,
-          point_size: graphConfig?.pointSize ?? null,
-          favorites,
-          comments,
-        };
-
-        if (groupName && password) {
-          body.group_name = groupName;
-          body.group_password = password;
-        }
-
-        return body;
-      } finally {
-        setSaveModalLoading(false);
-      }
-    },
-    [comments, currentGraphHash, favorites, graphConfig?.pointSize]
-  );
-
-  const saveGraph = React.useCallback(
-    async (body: SaveGraphBody) => {
-      setSaveModalLoading(true);
-      setSaveModalError(null);
-      setSaveModalHash(null);
-      setSaveModalExpiresInDays(null);
-      try {
-        const { hash, expires_in_days } = await saveGraphToDb(currentGraphUUID, body);
-        setCurrentGraphHash(hash);
-        setSaveModalHash(hash);
-        setSaveModalExpiresInDays(expires_in_days);
-        setGraphHashInUrl(hash);
-        return hash;
-      } catch (e) {
-        const msg = errMessage(e, "Failed to save the graph to the database.");
-        setSaveModalError(msg);
-        throw new Error(msg);
-      } finally {
-        setSaveModalLoading(false);
-      }
-    },
-    [currentGraphUUID, setCurrentGraphHash]
-  );
-
   // Both are independent of the loading machinery and are composed in rather
   // than merged, so this hook's callers see exactly the same surface.
   const groupsApi = useGraphGroups();
   const exportApi = useGraphExport(currentGraphUUID);
+  const saveApi = useGraphSave({
+    graphData: params.graphData,
+    currentGraphUUID,
+    favorites,
+    comments,
+  });
 
   // file helpers
   const jsonHasLayout = React.useCallback((file: File): Promise<boolean> => {
@@ -505,12 +448,7 @@ export function useGraphLoader(params: {
     currentCategory,
     layoutOverrides,
 
-    saveModalHash,
-    saveModalExpiresInDays,
-    saveModalError,
-    saveModalLoading,
-    handleSaveToDb,
-    saveGraph,
+    ...saveApi,
 
     // file ops
     jsonHasLayout,
