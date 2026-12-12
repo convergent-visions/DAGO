@@ -14,7 +14,8 @@ import { useRenderConfig, type RenderConfigInput } from "./useRenderConfig";
 
 import { fetchNodeData } from "../graph/api/node";
 import { sleep } from "../graph/utils/time";
-import { buildParentsByNode, computeParentsChildren, computeShortestPathToRoot } from "../graph/utils/relationships";
+import { buildParentsByNode, computeParentsChildren } from "../graph/utils/relationships";
+import { useFocusMode } from "./useFocusMode";
 import {
   computePinnedTooltips,
   computeHoverTooltip,
@@ -97,13 +98,17 @@ export function useGraph({
   const selectionRequestRef = useRef(0);
   const searchIndicesRef = useRef<Set<number>>(new Set());
   const hoveredCardIndexRef = useRef<number | null>(null);
-  const focusModeRef = useRef<"off" | "on">(focusMode ?? "off");
-  const focusedNodeIndicesRef = useRef<Set<number>>(focusedNodeIndices ?? new Set());
-
-  const focusPathNodeIndicesRef = useRef<Set<number>>(new Set());
-  const focusPathEdgeIndicesRef = useRef<Set<number>>(new Set());
 
   const parentsByNode = useMemo(() => buildParentsByNode(links), [links]);
+
+  // Focus mode and the path to root it derives, with their four refs private
+  // to the hook that owns them.
+  const { getFocusState, clearFocusPath } = useFocusMode({
+    focusMode,
+    focusedNodeIndices,
+    highlightPathToRoot,
+    parentsByNode,
+  });
 
   const appContext = useContext(AppContext);
   const currentGraphUUID = appContext?.currentGraphUUID;
@@ -141,55 +146,6 @@ export function useGraph({
   /* -------------------------------------------------------------------------- */
 
   useEffect(() => {
-    focusModeRef.current = focusMode ?? "off";
-  }, [focusMode]);
-
-  useEffect(() => {
-    focusedNodeIndicesRef.current = focusedNodeIndices ?? new Set();
-  }, [focusedNodeIndices]);
-
-  useEffect(() => {
-    const pathNodes = new Set<number>();
-    const pathEdges = new Set<number>();
-
-    if (
-      focusMode !== "on" ||
-      !highlightPathToRoot ||
-      !focusedNodeIndices
-    ) {
-      focusPathNodeIndicesRef.current = pathNodes;
-      focusPathEdgeIndicesRef.current = pathEdges;
-      return;
-    }
-
-    for (const focusedNodeIndex of focusedNodeIndices) {
-      const {
-        pathNodes: nodePath,
-        pathEdges: edgePath,
-      } = computeShortestPathToRoot(
-        focusedNodeIndex,
-        parentsByNode
-      );
-
-      for (const nodeIndex of nodePath) {
-        pathNodes.add(nodeIndex);
-      }
-
-      for (const edgeIndex of edgePath) {
-        pathEdges.add(edgeIndex);
-      }
-    }
-
-    focusPathNodeIndicesRef.current = pathNodes;
-    focusPathEdgeIndicesRef.current = pathEdges;
-  }, [
-    focusMode,
-    highlightPathToRoot,
-    focusedNodeIndices,
-    parentsByNode,
-  ]);
-
-  useEffect(() => {
     currentGraphUUIDRef.current = currentGraphUUID ?? null;
   }, [currentGraphUUID]);
 
@@ -216,18 +172,20 @@ export function useGraph({
       return;
     }
 
-    // In focused mode, only show tooltips for focused nodes
+    // In focused mode, only show tooltips for focused nodes. Read once, not
+    // inside the filter: this runs on every zoom frame.
+    const { focusMode: tooltipFocusMode, focusedNodeIndices: tooltipFocused } =
+      getFocusState();
+
     let indicesToShow = highlightedIndicesRef.current;
-    if (focusModeRef.current === "on") {
-      indicesToShow = highlightedIndicesRef.current.filter((idx) =>
-        focusedNodeIndicesRef.current.has(idx)
-      );
+    if (tooltipFocusMode === "on") {
+      indicesToShow = indicesToShow.filter((idx) => tooltipFocused.has(idx));
     }
 
     tooltipStore.setPinned(
       computePinnedTooltips(g, el, indicesToShow, getName)
     );
-  }, [graphRef, getName, tooltipStore]);
+  }, [getFocusState, graphRef, getName, tooltipStore]);
 
   const requestTooltipsRecompute = useCallback(() => {
     if (dragTooltipRafRef.current != null) return;
@@ -285,10 +243,7 @@ export function useGraph({
         children,
         searchSet: searchIndicesRef.current,
         hoveredCardIndex: hoveredCardIndexRef.current,
-        focusMode: focusModeRef.current,
-        focusedNodeIndices: focusedNodeIndicesRef.current,
-        focusPathNodeIndices: focusPathNodeIndicesRef.current,
-        focusPathEdgeIndices: focusPathEdgeIndicesRef.current,
+        ...getFocusState(),
       });
 
       const hoverIdx = hoverIndexRef.current;
@@ -319,7 +274,7 @@ export function useGraph({
         recomputeTooltipsPositions();
       }
     },
-    [getRenderConfig, recomputeTooltipsPositions, tooltipStore]
+    [getFocusState, getRenderConfig, recomputeTooltipsPositions, tooltipStore]
   );
 
   // Trigger color re-application when focused nodes or focus mode changes
@@ -668,8 +623,9 @@ export function useGraph({
           return;
         }
 
-        if (focusModeRef.current === "on") {
-          if (focusedNodeIndicesRef.current.has(index)) {
+        const clickFocus = getFocusState();
+        if (clickFocus.focusMode === "on") {
+          if (clickFocus.focusedNodeIndices.has(index)) {
             selectNodeByIndex(index, { zoom: false });
           } else {
             void addToFocusedNodes(index);
@@ -695,9 +651,10 @@ export function useGraph({
           return;
         }
 
+        const hoverFocus = getFocusState();
         if (
-          focusModeRef.current === "on" &&
-          !focusedNodeIndicesRef.current.has(index)
+          hoverFocus.focusMode === "on" &&
+          !hoverFocus.focusedNodeIndices.has(index)
         ) {
           hoverIndexRef.current = null;
           tooltipStore.setHover(null);
@@ -864,10 +821,9 @@ export function useGraph({
     searchIndicesRef.current = new Set();
     hoveredCardIndexRef.current = null;
     hoverIndexRef.current = null;
-    focusPathNodeIndicesRef.current = new Set();
-    focusPathEdgeIndicesRef.current = new Set();
+    clearFocusPath();
     tooltipStore.setHover(null);
-  }, [clearSelection, clearFocusedNodes, tooltipStore]);
+  }, [clearFocusPath, clearSelection, clearFocusedNodes, tooltipStore]);
 
   return {
     resetGraphInteraction,
