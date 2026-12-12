@@ -160,11 +160,18 @@ export default function MainApp() {
 
   const toast = useAppToast();
 
+  // Pulled out as a local because useAppToast rebuilds its result object every
+  // render. Depending on that object would re-show the toast on every render
+  // while the error lasts, and memoizing it would not help: it has to change
+  // whenever a toast opens, which this effect is what causes. showError itself
+  // is a stable useCallback, so the effect fires only on a new error.
+  const { showError } = toast;
+
   React.useEffect(() => {
     if (graphSync.syncError) {
-      toast.showError("Annotations could not be saved. DAGO will retry automatically.");
+      showError("Annotations could not be saved. DAGO will retry automatically.");
     }
-  }, [graphSync.syncError]);
+  }, [graphSync.syncError, showError]);
 
 
   // --- handlers ---
