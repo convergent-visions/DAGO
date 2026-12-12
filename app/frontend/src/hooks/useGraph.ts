@@ -9,7 +9,7 @@ import {
   useMemo,
 } from "react";
 import { Graph, GraphConfigInterface } from "@cosmograph/cosmos";
-import { NodeInfoProps } from "../components/leftsidebar/NodeInfo";
+import type { GraphNode } from "../graph/types";
 import { AppContext } from "../context/AppContext";
 import { DEFAULT_GRAPH_COLORS } from "../graph/config";
 
@@ -35,7 +35,7 @@ export function useGraph(
   graphRef: React.RefObject<HTMLDivElement | null>,
   pointPositions: Float32Array,
   links: Float32Array,
-  setSelectedNode: Dispatch<SetStateAction<NodeInfoProps | null>>,
+  setSelectedNode: Dispatch<SetStateAction<GraphNode | null>>,
   initialConfig?: UseGraphInitialConfig,
   names?: string[],
   focusMode?: "off" | "on",

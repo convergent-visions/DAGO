@@ -11,7 +11,8 @@ import {
   Save,
   Crosshair
 } from "lucide-react";
-import NodeInfo, { NodeInfoProps } from "./NodeInfo";
+import NodeInfo from "./NodeInfo";
+import type { GraphNode } from "../../graph/types";
 import ExportMenuButton from "./ExportMenuButton";
 import { useResizableSidebar } from "../../hooks/useResizableSidebar";
 
@@ -26,7 +27,7 @@ interface LeftSidebarProps {
   handleChangeViewClick: () => void;
   handleOpenSettings: () => void;
   handleFocusModeToggle: () => void;
-  selectedNode?: NodeInfoProps | null;
+  selectedNode?: GraphNode | null;
 }
 
 interface Item {

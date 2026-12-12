@@ -1,5 +1,5 @@
 import { API_BASE, fetchJson } from "./base";
-import type { NodeInfoProps } from "../../components/leftsidebar/NodeInfo";
+import type { GraphNode } from "../types";
 
 /**
  * One active search term. `id` is client-side only, used as a React key and to
@@ -28,7 +28,7 @@ export async function searchNodes(
 ) {
   if (!graphUUID) throw new Error("No graph uuid");
 
-  return fetchJson<NodeInfoProps[] | NodeInfoProps>(`${API_BASE}/search_node/${graphUUID}`, {
+  return fetchJson<GraphNode[] | GraphNode>(`${API_BASE}/search_node/${graphUUID}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({

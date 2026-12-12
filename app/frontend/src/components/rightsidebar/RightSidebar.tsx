@@ -1,6 +1,6 @@
 import React from "react";
 import TabNavigation from "./TabNavigation";
-import { NodeInfoProps } from "../leftsidebar/NodeInfo";
+import type { GraphNode } from "../../graph/types";
 import { useFavorites } from "../../hooks/useFavorites";
 import { SearchPanel } from "./SearchPanel";
 import { FavoritesPanel } from "./FavoritesPanel";
@@ -10,9 +10,9 @@ import { useResizableSidebar } from "../../hooks/useResizableSidebar";
 type TabKey = "search" | "favorites" | "comments";
 
 interface RightSidebarProps {
-  results: NodeInfoProps[];
+  results: GraphNode[];
   onSearch: (field: string, query: string) => void;
-  onSelectNode: (node: NodeInfoProps) => void;
+  onSelectNode: (node: GraphNode) => void;
   expanded: boolean;
   onExpandedChange: (expanded: boolean) => void;
   activeTab: TabKey;
@@ -21,7 +21,7 @@ interface RightSidebarProps {
   onOptionsChange?: (opts: { matchCase: boolean; matchWords: boolean }) => void;
   filters?: { id: string; field: string; query: string }[];
   onRemoveFilter?: (id: string) => void;
-  onHoverResultCard?: (node?: NodeInfoProps) => void;
+  onHoverResultCard?: (node?: GraphNode) => void;
   nodeNames?: string[] | null;
 }
 

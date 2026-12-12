@@ -1,11 +1,11 @@
 import React from "react";
 import ResultsList from "./ResultsList";
-import { NodeInfoProps } from "../leftsidebar/NodeInfo";
+import type { GraphNode } from "../../graph/types";
 
 interface FavoritesPanelProps {
   favorites: number[];
-  onSelectNode: (node: NodeInfoProps) => void;
-  onHoverResultCard?: (node?: NodeInfoProps) => void;
+  onSelectNode: (node: GraphNode) => void;
+  onHoverResultCard?: (node?: GraphNode) => void;
   nodeNames?: string[] | null;
 }
 
@@ -15,7 +15,7 @@ export const FavoritesPanel: React.FC<FavoritesPanelProps> = ({
   onHoverResultCard,
   nodeNames,
 }) => {
-  const favoriteNodes: NodeInfoProps[] = (favorites ?? []).map((index) => ({
+  const favoriteNodes: GraphNode[] = (favorites ?? []).map((index) => ({
     index,
     name: nodeNames && nodeNames[index] ? nodeNames[index] : `Node ${index}`,
   }));

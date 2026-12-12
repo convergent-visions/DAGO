@@ -1,6 +1,6 @@
 import React from "react";
 import type { CommentItem } from "./useComments";
-import type { NodeInfoProps } from "../components/leftsidebar/NodeInfo";
+import type { GraphNode } from "../graph/types";
 import type { GraphColors } from "../graph/types";
 import {
   getGroups,
@@ -68,7 +68,7 @@ export function useGraphLoader(params: {
   setPointPositions: (p: Float32Array) => void;
   setInitialLayout: (p: Float32Array) => void;
   setLinks: (l: Float32Array) => void;
-  setSelectedNode: (n: NodeInfoProps | null) => void;
+  setSelectedNode: (n: GraphNode | null) => void;
   setNodeNames: (names: string[] | null) => void;
 
   graphConfig: GraphConfig;

@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { Trash2, Edit2, Save, X } from "lucide-react";
 import { useComments } from "../../hooks/useComments";
-import { NodeInfoProps } from "../leftsidebar/NodeInfo";
+import type { GraphNode } from "../../graph/types";
 
 const formatTime = (ts: number) => {
   try {
@@ -13,8 +13,8 @@ const formatTime = (ts: number) => {
 };
 
 interface CommentsPanelProps {
-  onSelectNode: (node: NodeInfoProps) => void;
-  onHoverResultCard?: (node?: NodeInfoProps) => void;
+  onSelectNode: (node: GraphNode) => void;
+  onHoverResultCard?: (node?: GraphNode) => void;
   nodeNames?: string[] | null;
 }
 
@@ -79,7 +79,7 @@ const CommentsPanel: React.FC<CommentsPanelProps> = ({
           <ul className="space-y-3">
             {comments.map((c) => {
               const index = c.nodeIndex;
-              const node: NodeInfoProps = {
+              const node: GraphNode = {
                 index,
                 name: nodeNames?.[index] ?? c.nodeName ?? `Node ${index}`,
               };

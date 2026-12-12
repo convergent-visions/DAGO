@@ -5,23 +5,31 @@ import { useComments } from "../../hooks/useComments";
 import CommentModal from "../modals/CommentModal";
 import CopyChip from "./CopyChip";
 import FieldRow from "./FieldRow";
+import type { GraphNode } from "../../graph/types";
 
-export interface NodeInfoProps {
-  name: string;
-  index?: number;
+/**
+ * A node spread onto the panel, plus the panel's own display options.
+ *
+ * The node's vertex properties arrive as sibling props because the panel
+ * renders every one it does not recognise, which is why GraphNode stays open.
+ */
+export type NodeInfoProps = GraphNode & {
+  /** Start collapsed and show only `compactFieldsLimit` fields. */
+  compact?: boolean;
+  /** How many fields the collapsed view shows. */
+  compactFieldsLimit?: number;
   isFavorite?: boolean;
-
-  onToggleFavorite?: (node: NodeInfoProps) => void;
-  onAddComment?: (node: NodeInfoProps, data: { name: string; text: string }) => void;
-  [key: string]: any;
-}
+  onToggleFavorite?: (node: GraphNode) => void;
+  onAddComment?: (node: GraphNode, data: { name: string; text: string }) => void;
+};
 
 const clampText = (s: string, max: number) => {
   if (s.length <= max) return s;
   return s.slice(0, max).trimEnd() + "…";
 };
 
-const HIDDEN_KEYS = new Set(["index", "compact", "compactFieldsLimit"]);
+/** Fields that carry meaning elsewhere and must not show up as data rows. */
+const HIDDEN_KEYS = new Set(["index"]);
 
 const NodeInfo: React.FC<NodeInfoProps> = (props) => {
   const {
@@ -36,7 +44,7 @@ const NodeInfo: React.FC<NodeInfoProps> = (props) => {
     ...rawProps
   } = props;
 
-  const nodeIndex = rawProps.index as number | undefined;
+  const nodeIndex = rawProps.index;
 
   const [copied, setCopied] = useState(false);
   const [commentOpen, setCommentOpen] = useState(false);
@@ -84,7 +92,8 @@ const NodeInfo: React.FC<NodeInfoProps> = (props) => {
 
   const compactView = compact && !showAll;
 
-  const renderValue = (key: string, value: any) => {
+  /** Renders one vertex property, picking a layout from its runtime shape. */
+  const renderValue = (key: string, value: unknown) => {
     if (value == null) return null;
 
     if (typeof value === "string") {

@@ -1,5 +1,5 @@
 import React from "react";
-import type { NodeInfoProps } from "../components/leftsidebar/NodeInfo";
+import type { GraphNode } from "../graph/types";
 import type { SearchFilter, SearchOptions } from "../graph/api/search";
 import { searchNodes } from "../graph/api/search";
 
@@ -18,7 +18,7 @@ export function useSearch(currentGraphUUID: string | null) {
     matchWords: false,
   });
 
-  const [results, setResults] = React.useState<NodeInfoProps[]>([]);
+  const [results, setResults] = React.useState<GraphNode[]>([]);
   const [error, setError] = React.useState<string | null>(null);
 
   const requestVersion = React.useRef(0);

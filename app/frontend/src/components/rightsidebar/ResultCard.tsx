@@ -1,14 +1,14 @@
 import React, { useState, useCallback, useEffect, useRef } from "react";
 import { Star, MessageCirclePlus } from "lucide-react";
-import { NodeInfoProps } from "../leftsidebar/NodeInfo";
+import type { GraphNode } from "../../graph/types";
 import { useFavorites } from "../../hooks/useFavorites";
 import { useComments } from "../../hooks/useComments";
 import CommentModal from "../modals/CommentModal";
 
 export interface ResultCardProps {
-  node: NodeInfoProps;
-  onSelect: (n: NodeInfoProps) => void;
-  onHoverResultCard?: (node?: NodeInfoProps) => void;
+  node: GraphNode;
+  onSelect: (n: GraphNode) => void;
+  onHoverResultCard?: (node?: GraphNode) => void;
 }
 
 const ResultCard: React.FC<ResultCardProps> = ({

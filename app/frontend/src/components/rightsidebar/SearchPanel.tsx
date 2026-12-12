@@ -1,18 +1,18 @@
 import React from "react";
 import SearchBar from "./search/SearchBar";
 import { FilterChip } from "./search/FilterChip";
-import { NodeInfoProps } from "../leftsidebar/NodeInfo";
+import type { GraphNode } from "../../graph/types";
 import ResultsList from "./ResultsList";
 
 interface RightSearchPanelProps {
-  results: NodeInfoProps[];
+  results: GraphNode[];
   onSearch: (field: string, query: string) => void;
-  onSelectNode: (node: NodeInfoProps) => void;
+  onSelectNode: (node: GraphNode) => void;
   error?: string | null;
   onOptionsChange?: (opts: { matchCase: boolean; matchWords: boolean }) => void;
   filters?: { id: string; field: string; query: string }[];
   onRemoveFilter?: (id: string) => void;
-  onHoverResultCard?: (node?: NodeInfoProps) => void;
+  onHoverResultCard?: (node?: GraphNode) => void;
 }
 
 export const SearchPanel: React.FC<RightSearchPanelProps> = ({
