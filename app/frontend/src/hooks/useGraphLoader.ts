@@ -1,13 +1,13 @@
 import React from "react";
 import type { CommentItem } from "./useComments";
 import { errMessage } from "../utils/errors";
+import { useGraphGroups } from "./useGraphGroups";
+import { useGraphExport } from "./useGraphExport";
 import type { GraphNode } from "../graph/types";
 import type { GraphColors } from "../graph/types";
 import {
-  getGroups,
   getGraphsInGroup,
   deleteGraphFromGroup,
-  type GroupInfo,
   type GraphListItem,
 } from "../graph/api/groups";
 import {
@@ -17,8 +17,6 @@ import {
   recomputeLayout as recomputeLayoutApi,
   changeCategory as changeCategoryApi,
   saveGraphToDb,
-  exportGraph,
-  analyzeGraph,
   type LayoutType,
   type LayoutOverrides,
   type LoadedGraph,
@@ -32,47 +30,6 @@ type GraphConfig = {
   maskedPointOpacity: number;
   maskedLinkOpacity: number;
 };
-
-/**
- * The slice of the File System Access API this module uses. lib.dom does not
- * declare it, and Firefox and Safari do not implement it, hence the fallback
- * branch in saveBlobToFile.
- */
-type SaveFilePickerWindow = Window & {
-  showSaveFilePicker?: (options: {
-    suggestedName?: string;
-    types?: Array<{ description: string; accept: Record<string, string[]> }>;
-  }) => Promise<{
-    createWritable: () => Promise<{
-      write: (data: Blob) => Promise<void>;
-      close: () => Promise<void>;
-    }>;
-  }>;
-};
-
-async function saveBlobToFile(blob: Blob, filename: string, description: string, accept: Record<string, string[]>) {
-  const picker = window as SaveFilePickerWindow;
-
-  if (picker.showSaveFilePicker) {
-    const opts = {
-      suggestedName: filename,
-      types: [{ description, accept }],
-    };
-    const handle = await picker.showSaveFilePicker(opts);
-    const writable = await handle.createWritable();
-    await writable.write(blob);
-    await writable.close();
-  } else {
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-  }
-}
 
 export function useGraphLoader(params: {
   // state setters from MainApp
@@ -130,9 +87,6 @@ export function useGraphLoader(params: {
   const [loading, setLoading] = React.useState(false);
   const [loadingMessage, setLoadingMessage] = React.useState("Loading graph...");
 
-  const [groups, setGroups] = React.useState<GroupInfo[]>([]);
-  const [groupsLoading, setGroupsLoading] = React.useState(false);
-  const [groupsError, setGroupsError] = React.useState<string | null>(null);
 
   const [graphList, setGraphList] = React.useState<GraphListItem[]>([]);
   const [graphListOpen, setGraphListOpen] = React.useState(false);
@@ -246,21 +200,6 @@ export function useGraphLoader(params: {
       onGraphLoaded,
     ]
   );
-
-  // groups
-  const fetchGroups = React.useCallback(async () => {
-    try {
-      setGroupsLoading(true);
-      setGroupsError(null);
-      const data = await getGroups();
-      setGroups(data);
-    } catch (e) {
-      setGroupsError(errMessage(e, "Unexpected error while loading groups."));
-      throw e;
-    } finally {
-      setGroupsLoading(false);
-    }
-  }, []);
 
   // auto-load by ?g=
   const autoLoadStartedRef = React.useRef(false);
@@ -427,6 +366,11 @@ export function useGraphLoader(params: {
     [currentGraphUUID, setCurrentGraphHash, setGraphHashInUrl]
   );
 
+  // Both are independent of the loading machinery and are composed in rather
+  // than merged, so this hook's callers see exactly the same surface.
+  const groupsApi = useGraphGroups();
+  const exportApi = useGraphExport(currentGraphUUID);
+
   // file helpers
   const jsonHasLayout = React.useCallback((file: File): Promise<boolean> => {
     return new Promise((resolve) => {
@@ -574,58 +518,12 @@ export function useGraphLoader(params: {
   );
 
   // export / analyze
-  const handleExport = React.useCallback(async () => {
-    if (!currentGraphUUID) {
-      throw new Error("No graph loaded, cannot export.");
-    }
-
-    try {
-      const data = await exportGraph(currentGraphUUID);
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-      await saveBlobToFile(blob, "graph-data.json", "JSON Files", { "application/json": [".json"] });
-    } catch (e) {
-      throw new Error(errMessage(e, "Failed to export graph from backend."));
-    }
-  }, [currentGraphUUID]);
-
-  const handleExportHtml = React.useCallback(async () => {
-    if (!currentGraphUUID) {
-      throw new Error("No graph loaded, cannot export.");
-    }
-
-    try {
-      const data = await exportGraph(currentGraphUUID);
-      // Loaded on demand: this module inlines the whole cosmos bundle
-      // (~300 kB) as a string and only the export needs it.
-      const { buildStandaloneGraphHtml } = await import(
-        "../graph/export/buildStandaloneHtml"
-      );
-      const html = buildStandaloneGraphHtml(data);
-      const blob = new Blob([html], { type: "text/html" });
-      const filename = `${(data.name || "graph").replace(/[^a-z0-9_-]+/gi, "_")}.html`;
-      await saveBlobToFile(blob, filename, "HTML Files", { "text/html": [".html"] });
-    } catch (e) {
-      throw new Error(errMessage(e, "Failed to export graph as HTML."));
-    }
-  }, [currentGraphUUID]);
-
-  const handleAnalyze = React.useCallback(async () => {
-    try {
-      return await analyzeGraph(currentGraphUUID);
-    } catch (e) {
-      throw new Error(errMessage(e, "Analyze failed."));
-    }
-  }, [currentGraphUUID]);
-
   return {
     // state
     loading,
     loadingMessage,
 
-    groups,
-    groupsLoading,
-    groupsError,
-    fetchGroups,
+    ...groupsApi,
 
     graphList,
     graphListOpen,
@@ -658,8 +556,6 @@ export function useGraphLoader(params: {
     changeCurrentCategory,
 
     // export/analyze
-    handleExport,
-    handleExportHtml,
-    handleAnalyze,
+    ...exportApi,
   };
 }
