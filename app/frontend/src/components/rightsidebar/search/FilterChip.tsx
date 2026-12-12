@@ -5,6 +5,12 @@ interface FilterChipProps {
   onRemove: () => void;
 }
 
+/**
+ * One active search filter, removed by clicking it.
+ *
+ * The whole chip is the remove control, not just the cross, so there is no
+ * small target to miss.
+ */
 export const FilterChip: React.FC<FilterChipProps> = ({ label, onRemove }) => {
   return (
     <button

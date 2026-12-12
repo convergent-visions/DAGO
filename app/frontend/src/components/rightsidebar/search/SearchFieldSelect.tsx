@@ -7,6 +7,12 @@ export interface SearchFieldSelectProps {
   onKeyDown?: (e: React.KeyboardEvent) => void;
 }
 
+/**
+ * Names the node property to search in, with a button to clear it.
+ *
+ * A free text input rather than a dropdown: the fields depend on the loaded
+ * graph, so there is no fixed list to offer.
+ */
 export function SearchFieldSelect({
   value,
   onChange,

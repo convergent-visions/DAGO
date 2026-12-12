@@ -6,6 +6,12 @@ interface LoadingModalProps {
   message?: string;
 }
 
+/**
+ * Full-screen overlay shown while a graph loads, with an optional message.
+ *
+ * Deliberately offers no way to dismiss it: loading drives what the rest of
+ * the UI may show, so it is closed by the load finishing, not by the user.
+ */
 export default function LoadingModal({ open, message = "Loading graph..." }: LoadingModalProps) {
   return (
     <AnimatePresence>

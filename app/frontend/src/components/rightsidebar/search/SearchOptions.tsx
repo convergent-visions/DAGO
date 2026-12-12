@@ -24,6 +24,7 @@ function optionClasses(active: boolean) {
   ].join(" ");
 }
 
+/** The match-case and whole-word toggles, as two icon buttons. */
 export function SearchOptions({
   matchCase,
   matchWords,

@@ -17,6 +17,13 @@ const initial: ToastState = {
   message: "",
 };
 
+/**
+ * Owns the one message dialog the app shows at a time.
+ *
+ * A later message replaces whatever is on screen rather than queueing: these
+ * report the outcome of something the user just did, so the newest is the one
+ * worth reading.
+ */
 export function useAppToast() {
   const [toast, setToast] = useState<ToastState>(initial);
 

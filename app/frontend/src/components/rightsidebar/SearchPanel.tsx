@@ -13,6 +13,13 @@ interface RightSearchPanelProps {
   onRemoveFilter?: (id: string) => void;
 }
 
+/**
+ * The right sidebar's search tab: the search row, the active filters and the
+ * matching nodes.
+ *
+ * Holds no search state of its own. Filters accumulate in the caller, which
+ * is why they arrive as a list and are removed by id.
+ */
 export const SearchPanel: React.FC<RightSearchPanelProps> = ({
   results,
   onSearch,

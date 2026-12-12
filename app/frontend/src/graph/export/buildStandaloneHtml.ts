@@ -29,6 +29,14 @@ function defaultPointSizeFor(nodeCount: number, configuredSize?: number): number
   return Math.max(configuredSize || 0, floor);
 }
 
+/**
+ * Renders the graph into one self-contained HTML file.
+ *
+ * Everything the file needs is inlined, so the export opens from disk with no
+ * server and no network. Point size is floored by vertex count: a size that
+ * looks right on screen can leave a large graph invisible once it is the only
+ * thing in the page.
+ */
 export function buildStandaloneGraphHtml(payload: ExportGraphPayload): string {
   const vertices = payload.vertices ?? [];
   const n = vertices.length;

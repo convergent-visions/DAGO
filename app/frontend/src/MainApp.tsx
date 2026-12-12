@@ -34,6 +34,15 @@ import AppToastModal from "./components/modals/AppToastModal";
 import { useAppToast } from "./hooks/useAppToast";
 import { clamp01 } from "./utils/math";
 
+/**
+ * The application shell: owns the interaction and dialog state, wires the
+ * graph hooks to the sidebars, modals and canvas, and owns nothing about the
+ * graph's own data.
+ *
+ * The loaded graph lives in useGraphData, and rendering and interaction in
+ * useGraph. What stays here is what the user is currently doing: which node
+ * is selected, which panels and dialogs are open, and the view settings.
+ */
 export default function MainApp() {
   const appContext = useContext(AppContext);
   const currentGraphUUID = appContext!.currentGraphUUID;

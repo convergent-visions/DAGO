@@ -7,6 +7,13 @@ import { StatRow } from "./StatRow";
 import { DegreeCard } from "./DegreeCard";
 import { HubRow } from "./HubRow";
 
+/**
+ * The analysis panel's first section: graph size, density, the in- and
+ * out-degree distributions, and the highest-degree vertices.
+ *
+ * Takes `resolveName` rather than a name table because the hub rows need a
+ * label per vertex id and the panel does not own the graph's names.
+ */
 export const BasicMetricsSection: React.FC<{
   basic: NonNullable<AnalysisResult["basic"]>;
   isolated?: number;

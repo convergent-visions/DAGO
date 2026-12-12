@@ -9,6 +9,7 @@ export interface SearchInputProps {
   onKeyDown?: (e: React.KeyboardEvent) => void;
 }
 
+/** The search term, with a button to clear it. */
 export function SearchInput({
   value,
   onChange,

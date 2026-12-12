@@ -1,5 +1,6 @@
 import React from "react";
 
+/** A small rounded label, for a single piece of metadata inside a section. */
 export const Chip: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <span
     className="

@@ -10,6 +10,14 @@ export interface SearchBarProps {
   hideButton?: boolean;
 }
 
+/**
+ * The search row: which field to search, what to look for, and the two
+ * matching toggles.
+ *
+ * Owns the field, query and toggle state and reports upward. Options are
+ * reported as they change, so the caller can re-filter without a submit,
+ * whereas the query is only reported on submit.
+ */
 export default function SearchBar({
   onSearch,
   onOptionsChange,

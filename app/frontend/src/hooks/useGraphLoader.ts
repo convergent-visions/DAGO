@@ -24,6 +24,14 @@ import {
   type GraphProgressEvent,
 } from "../graph/api/graphs";
 
+/**
+ * Loads a graph into the app, from every source the UI offers: a file, a
+ * pasted hash, a link, the database, or a layout recomputed with new settings.
+ *
+ * It does not own the loaded graph. `graphData` does, and this hook writes
+ * through it, which is what keeps one load path from leaving the geometry,
+ * the labels and the hash disagreeing with each other.
+ */
 export function useGraphLoader(params: {
   /** Owner of the loaded graph. This hook reads it and writes through it. */
   graphData: GraphDataApi;

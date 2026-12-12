@@ -7,6 +7,12 @@ interface FavoritesPanelProps {
   favorites: number[];
 }
 
+/**
+ * The right sidebar's favourites tab.
+ *
+ * Takes favourites as indices and resolves the names itself, from the shared
+ * node list, so the store need only remember which nodes were starred.
+ */
 export const FavoritesPanel: React.FC<FavoritesPanelProps> = ({ favorites }) => {
   const { nodeNames } = useNodeList();
 

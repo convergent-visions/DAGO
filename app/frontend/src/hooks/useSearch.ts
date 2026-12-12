@@ -11,6 +11,12 @@ function createFilterId() {
   return `filter-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+/**
+ * Runs node searches against the loaded graph and keeps the active filters.
+ *
+ * Replies are versioned, so a slow earlier search cannot overwrite the
+ * results of a later one.
+ */
 export function useSearch(currentGraphUUID: string | null) {
   const [filters, setFilters] = React.useState<SearchFilter[]>([]);
   const [searchOptions, setSearchOptions] = React.useState<SearchOptions>({
