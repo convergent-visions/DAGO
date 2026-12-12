@@ -147,60 +147,6 @@ LayoutDrawer::AlgorithmParams createLayoutDrawerAlgParams(
     layoutAlgorithmParams.pullUpCoeff = 0;
 
 
-    layoutAlgorithmParams.springFCalculator = [
-        springFEps = 1e-6
-    ](std::pair<double, double> d) -> std::pair<double, double> {
-        static const double c1s = 0.0075;
-        static const double c2s = 0.1;
-
-        auto [dx, dy] = d;
-        double signumDx = (std::abs(dx) < springFEps)
-            ? 0
-            : ((dx > 0) ? 1 : -1);
-        double signumDy = (std::abs(dy) < springFEps)
-            ? 0
-            : ((dy > 0) ? 1 : -1);    
-
-        dx = std::abs(dx);
-        dy = std::abs(dy);
-        auto dLength = std::sqrt(std::pow(dx, 2) + std::pow(dy, 2));
-        if (dLength < springFEps) return {0, 0};
-        auto sinAlpha = dy / dLength;
-        auto cosAlpha = dx / dLength;
-        return {
-            signumDx * cosAlpha * c1s * std::log(std::max(1.0, dLength/c2s)), 
-            signumDy * sinAlpha * c1s * std::log(std::max(1.0, dLength/c2s))
-        };
-    };
-
-    layoutAlgorithmParams.repulsionFCalculator = [
-        repulsionFEps = 1e-6
-    ](std::pair<double, double> d, bool areAdj) -> std::pair<double, double> {
-        static const double cr = 1.2;
-        static const double crAdj = 0.7;
-
-        auto [dx, dy] = d;
-        double signumDx = (std::abs(dx) < repulsionFEps)
-            ? 0
-            : ((dx > 0) ? 1 : -1);
-        double signumDy = (std::abs(dy) < repulsionFEps)
-            ? 0
-            : ((dy > 0) ? 1 : -1);    
-
-        dx = std::abs(dx);
-        dy = std::abs(dy);
-        auto dLength = std::sqrt(std::pow(dx, 2) + std::pow(dy, 2));
-        if (dLength < repulsionFEps) return {0, 0};
-        auto sinAlpha = dy / dLength;
-        auto cosAlpha = dx / dLength;
-        return {
-            signumDx * cosAlpha * (areAdj ? crAdj : cr) / (std::pow(dLength, 2)), 
-            signumDy * sinAlpha * (areAdj ? crAdj : cr) / (std::pow(dLength, 2))
-        };
-    };
-
-    layoutAlgorithmParams.maxRadiusOfRepulsionField = 6;
-    layoutAlgorithmParams.fineTuningForceMoveCoeff = 0.1;
     layoutAlgorithmParams.minBoxWidthForUncoloured = 40;
     layoutAlgorithmParams.minYDistanceBetweenUncolouredLevels = 4;
 

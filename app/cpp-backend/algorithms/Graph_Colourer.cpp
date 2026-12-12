@@ -58,13 +58,11 @@ std::pair<ColouredGraph, std::unique_ptr<GraphColourer::ColourHierarchyNode>> Gr
         + verticesPerLevelString
     );
 
-    bool startingLevelValid;
-    uint32_t startingLevel;
     logging::log_trace(
         "Determining the starting colouring level for graph"
         + (m_optLogGraphId.has_value() ? (" with id = " + m_optLogGraphId.value()) : "") + "..."
     );
-    std::tie(startingLevelValid, startingLevel) = determineTheStartingLevel(
+    const auto [startingLevelValid, startingLevel] = determineTheStartingLevel(
         m_algorithmParams, *(m_verticesPerLevel.value()), *(m_disputableEdgesPerLevel.value())
     );
 
@@ -366,12 +364,10 @@ void GraphColourer::presetVerticesPerLevel(ArrayOfArraysInterface<uint32_t>&& ve
 
 std::pair<bool, uint32_t> GraphColourer::determineTheStartingLevel(
     const AlgorithmParams& algorithmParams, 
-    ArrayOfArraysInterface<uint32_t>& verticesPerLevel, 
-    ArrayOfArraysInterface<Edge>& disputableEdgesPerLevel
+    const ArrayOfArraysInterface<uint32_t>& verticesPerLevel,
+    const ArrayOfArraysInterface<Edge>& disputableEdgesPerLevel
 ) {
 
-    // const auto& verticesPerLevelValue = *(m_verticesPerLevel.value());
-    // const auto& disputableEdgesPerLevelValue = *(m_disputableEdgesPerLevel.value());
     size_t n = verticesPerLevel.getNumberOfNestedArrays() - 1;
     size_t level = 0; 
     uint32_t cumVerticesAtLevelCount = 0;
@@ -380,7 +376,6 @@ std::pair<bool, uint32_t> GraphColourer::determineTheStartingLevel(
     while (level < n && verticesPerLevel.getSizeOfArr(level) == 0) {
         ++level;
     }
-    // ++level; // maybe?
     size_t levelSkipOffset = level;
     
     // TODO: Fix - skipped the root and there was a sufficiently high number of 

@@ -136,10 +136,11 @@ private:
     };
 
     // Returns `{false, _}` if no valid starting level was found, otherwise returns `{true, starting_level}`.
+    /// @brief Finds the first level eligible for greedy colouring.
     static std::pair<bool, uint32_t> determineTheStartingLevel(
         const AlgorithmParams& algorithmParams, 
-        ArrayOfArraysInterface<uint32_t>& verticesPerLevel, 
-        ArrayOfArraysInterface<Edge>& disputableEdgesPerLevel
+        const ArrayOfArraysInterface<uint32_t>& verticesPerLevel,
+        const ArrayOfArraysInterface<Edge>& disputableEdgesPerLevel
     );
     
     // Disables all vertices on levels `1`, `2`, ..., `l-1`.

@@ -185,59 +185,8 @@ std::vector<CartesianCoords> LayoutDrawer::findLayoutForGraph(
     #undef _getColourRoot
 
     if (!rootColourNode.childrenPtrs.empty()) {
-        std::vector<uint32_t> colourOrder;
-        colourOrder.reserve(m_maxColour);
-        for (uint32_t c=1; c<=m_maxColour; ++c) {
-            colourOrder.emplace_back(c);
-        }
-
-        std::vector<std::optional<uint32_t>> startingLevelForChildrenColoursCache(m_maxColour+1, std::nullopt);
+        const auto colourOrder = findNestedColourOrder();
         if (!colourOrder.empty()) {
-            std::sort(
-                colourOrder.begin(), colourOrder.end(), 
-                [this, &startingLevelForChildrenColoursCache, &graph](uint32_t c1, uint32_t c2) -> bool {
-                    ColourHierarchyNode *c1Node, *c2Node;
-                    if ((c1Node = m_colourNodesPtrs[c1])->childrenPtrs.empty() 
-                        && (c2Node = m_colourNodesPtrs[c2])->childrenPtrs.empty()) {
-
-                        return c1 < c2;
-                    }
-                    else if ((c1Node = m_colourNodesPtrs[c1])->childrenPtrs.empty()) return true;
-                    else if ((c2Node = m_colourNodesPtrs[c2])->childrenPtrs.empty()) return false;
-                    else {
-                        uint32_t startingLevelForChildrenC1 = std::numeric_limits<uint32_t>::max();
-                        if (startingLevelForChildrenColoursCache[c1].has_value()) {
-                            startingLevelForChildrenC1 = startingLevelForChildrenColoursCache[c1].value();
-                        } else {
-                            for (const auto& childC1NodePtr : c1Node->childrenPtrs) {
-                                if (childC1NodePtr->verticesOfColour.empty()) continue;
-                                startingLevelForChildrenC1 = std::min(
-                                    startingLevelForChildrenC1, 
-                                    static_cast<uint32_t>(graph.getVertex(childC1NodePtr->verticesOfColour.front()).level)
-                                );
-                            }
-                            startingLevelForChildrenColoursCache[c1] = startingLevelForChildrenC1;
-                        }
-
-                        uint32_t startingLevelForChildrenC2 = std::numeric_limits<uint32_t>::max();
-                        if (startingLevelForChildrenColoursCache[c2].has_value()) {
-                            startingLevelForChildrenC2 = startingLevelForChildrenColoursCache[c2].value();
-                        } else {
-                            for (const auto& childC2NodePtr : c2Node->childrenPtrs) {
-                                if (childC2NodePtr->verticesOfColour.empty()) continue;
-                                startingLevelForChildrenC2 = std::min(
-                                    startingLevelForChildrenC2, 
-                                    static_cast<uint32_t>(graph.getVertex(childC2NodePtr->verticesOfColour.front()).level)
-                                );
-                            }
-                            startingLevelForChildrenColoursCache[c2] = startingLevelForChildrenC2;
-                        }
-
-                        return startingLevelForChildrenC1 < startingLevelForChildrenC2;
-                    }
-                }
-            );
-
             drawNestedColourSubgraphs(colourOrder);
         }
     }
@@ -612,6 +561,47 @@ double LayoutDrawer::findLayoutForColouredSubgraph(
     );
 
     return boxBounds.second;
+}
+
+
+std::vector<uint32_t> LayoutDrawer::findNestedColourOrder() const {
+    std::vector<uint32_t> colourOrder;
+    colourOrder.reserve(m_maxColour);
+    for (uint32_t colour = 1; colour <= m_maxColour; ++colour) {
+        colourOrder.emplace_back(colour);
+    }
+
+    std::vector<std::optional<uint32_t>> firstChildLevels(m_maxColour + 1);
+    const auto& graph = *m_graph;
+    const auto firstChildLevel = [&graph, &firstChildLevels](
+        const ColourHierarchyNode& node, uint32_t colour
+    ) {
+        auto& cachedLevel = firstChildLevels[colour];
+        if (!cachedLevel) {
+            uint32_t level = std::numeric_limits<uint32_t>::max();
+            for (const auto& child : node.childrenPtrs) {
+                if (child->verticesOfColour.empty()) continue;
+                const auto& rootVertex = graph.getVertex(child->verticesOfColour.front());
+                level = std::min(level, static_cast<uint32_t>(rootVertex.level));
+            }
+            cachedLevel = level;
+        }
+        return *cachedLevel;
+    };
+
+    std::sort(colourOrder.begin(), colourOrder.end(), [this, &firstChildLevel](uint32_t left, uint32_t right) {
+        const auto& leftNode = *m_colourNodesPtrs[left];
+        const auto& rightNode = *m_colourNodesPtrs[right];
+        const bool leftIsLeaf = leftNode.childrenPtrs.empty();
+        const bool rightIsLeaf = rightNode.childrenPtrs.empty();
+        if (leftIsLeaf && rightIsLeaf) return left < right;
+        if (leftIsLeaf != rightIsLeaf) return leftIsLeaf;
+
+        const auto leftLevel = firstChildLevel(leftNode, left);
+        const auto rightLevel = firstChildLevel(rightNode, right);
+        return leftLevel < rightLevel;
+    });
+    return colourOrder;
 }
 
 
@@ -1582,61 +1572,35 @@ void LayoutDrawer::drawUncolouredPartOfGraph(
 
 void LayoutDrawer::adjustYCoordinatesToUniformLevels() {
     const auto& graph = *m_graph;
-
-    uint32_t numberOfVertices = graph.getVertexCount();
-
+    const uint32_t vertexCount = graph.getVertexCount();
     double minX = std::numeric_limits<double>::max();
     double maxX = std::numeric_limits<double>::lowest();
-
     uint32_t maxLevel = 0;
 
-    for (uint32_t i = 0; i < numberOfVertices; ++i) {
+    for (uint32_t index = 0; index < vertexCount; ++index) {
+        const auto& vertex = graph.getVertex(index);
+        if (!vertex.seeIfLevelComputed()) continue;
 
-        const auto& vertex = graph.getVertex(i);
-
-        if (!vertex.seeIfLevelComputed()) {
-            continue;
-        }
-
-        minX = std::min(minX, m_layoutPositions[i].first);
-        maxX = std::max(maxX, m_layoutPositions[i].first);
-
-        maxLevel = std::max(
-            maxLevel,
-            static_cast<uint32_t>(graph.getVertex(i).level)
-        );
+        const double x = m_layoutPositions[index].first;
+        minX = std::min(minX, x);
+        maxX = std::max(maxX, x);
+        maxLevel = std::max(maxLevel, static_cast<uint32_t>(vertex.level));
     }
 
-    double layoutWidth = maxX - minX;
-
+    const double layoutWidth = maxX - minX;
     constexpr double targetAspectRatio = 4.0;
-
-    double levelDistance =
-        m_algorithmParams.minRequiredDistanceBetweenAdjacentLevels;
-
+    double levelDistance = m_algorithmParams.minRequiredDistanceBetweenAdjacentLevels;
     if (maxLevel > 0) {
-        double distanceForAspectRatio =
-            layoutWidth /
-            (
-                targetAspectRatio *
-                static_cast<double>(maxLevel)
-            );
-
-        levelDistance = std::max(
-            levelDistance,
-            distanceForAspectRatio
-        );
+        const double distanceForAspectRatio =
+            layoutWidth / (targetAspectRatio * static_cast<double>(maxLevel));
+        levelDistance = std::max(levelDistance, distanceForAspectRatio);
     }
 
-    for (uint32_t i = 0; i < numberOfVertices; ++i) {
-        const auto& vertex = graph.getVertex(i);
-
-        if (!vertex.seeIfLevelComputed()) {
-            continue;
+    for (uint32_t index = 0; index < vertexCount; ++index) {
+        const auto& vertex = graph.getVertex(index);
+        if (vertex.seeIfLevelComputed()) {
+            m_layoutPositions[index].second = static_cast<double>(vertex.level) * levelDistance;
         }
-
-        m_layoutPositions[i].second =
-            static_cast<double>(vertex.level) * levelDistance;
     }
 }
 

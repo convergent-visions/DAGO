@@ -17,6 +17,23 @@
 
 namespace net {
 
+namespace {
+
+/// @brief Removes the QAP input file if request processing exits early.
+struct QapInputCleanup {
+    const boost::filesystem::path& path;
+    bool active = true;
+
+    ~QapInputCleanup() {
+        if (active) {
+            boost::system::error_code error;
+            boost::filesystem::remove(path, error);
+        }
+    }
+};
+
+}
+
 auto assignLevelsInGraph = graph_preprocessing::assignLevelsInGraph;
 
 template <typename T>
@@ -233,17 +250,19 @@ void GrpcLayoutService::fillFileWithColourHierarchy(
 }
 
 
+/// @brief Writes the hierarchy and interaction matrix for the external QAP solver.
 void GrpcLayoutService::callQAPPythonScript(
     ColouredGraph& graph,
     GraphColourer::ColourHierarchyNode& colourHierarchyRoot
 ) const {
     boost::uuids::random_generator graphUUIDGenerator;
     boost::uuids::uuid uuid = graphUUIDGenerator();
-    boost::filesystem::path p =
+    const auto inputPath =
         boost::filesystem::temp_directory_path() /
         boost::filesystem::unique_path("temp-" + boost::uuids::to_string(uuid));
 
-    std::ofstream f(p.string());
+    QapInputCleanup cleanup{inputPath};
+    std::ofstream f(inputPath.string());
     fillFileWithColourHierarchy(f, colourHierarchyRoot);
     auto [F, FPrim] = utils::createFMatricesForColoursQAP(
         colourHierarchyRoot, graph
@@ -259,25 +278,25 @@ void GrpcLayoutService::callQAPPythonScript(
         for (auto it=Fi.begin(); it!=Fi.end(); ++it) {
             auto [j, fij] = it.getIndexAndValuePtr();
             if (*fij != 0) {
-                // std::cout << "F " << i << " " << j << " " << *fij << "\n";
                 f << "F " << i << " " << j << " " << *fij << "\n";
             }
         }
     }
 
     f.close();
-    callQAPScriptAndModifyColourHierarchy(graph, colourHierarchyRoot, p.string());
-    boost::filesystem::remove(p);
+    callQAPScriptAndModifyColourHierarchy(graph, colourHierarchyRoot, inputPath.string());
+    boost::filesystem::remove(inputPath);
+    cleanup.active = false;
 }
 
 
+/// @brief Applies the colour mapping returned by the external QAP solver.
 void GrpcLayoutService::callQAPScriptAndModifyColourHierarchy(
     ColouredGraph& graph,
     GraphColourer::ColourHierarchyNode& colourHierarchyRoot,
     const std::string& colourHierarchyAndFMatrixPathFile
 ) const {
 
-    // constexpr std::string_view qapPyScriptPath = "/app/py_qap_solving_scripts/qap_solver.py";
     constexpr std::string_view qapPyScriptPath = "/app/py_qap_solving_scripts/biq_bin_qap_solver.py";
     std::string command = "python3 " + std::string(qapPyScriptPath) + " " + colourHierarchyAndFMatrixPathFile;
 
@@ -293,16 +312,10 @@ void GrpcLayoutService::callQAPScriptAndModifyColourHierarchy(
             "Skipping QAP as something went wrong..."
         );
 
-        while (fgets(buffer.data(), buffer.size(), qapPipe.get()) != nullptr) {
-            readBytes += buffer.data();
-        }
-
-        logging::log_warning("QAP error: " + readBytes + ".");
-
         return;
     }
 
-    while (fgets(buffer.data(), buffer.size() * sizeof(char), qapPipe.get()) != nullptr) {
+    while (fgets(buffer.data(), buffer.size(), qapPipe.get()) != nullptr) {
         readBytes += buffer.data();
     }
 
@@ -312,7 +325,7 @@ void GrpcLayoutService::callQAPScriptAndModifyColourHierarchy(
     char* savePtr;
     uint32_t previousColour, newColour;
     while (qapMappingStream >> mapping) {
-        std::string previousColourStr = strtok_r(const_cast<char*>(mapping.c_str()), ">", &savePtr);
+        std::string previousColourStr = strtok_r(mapping.data(), ">", &savePtr);
         previousColour = std::stoi(previousColourStr);
         maxColourIndex = std::max(maxColourIndex, previousColour);
     }
@@ -325,7 +338,7 @@ void GrpcLayoutService::callQAPScriptAndModifyColourHierarchy(
     qapMappingStream = std::stringstream(readBytes);
     while (qapMappingStream >> mapping) {
         recolouringStr += (recolouringStr.empty() ? "" : ", ") + mapping;
-        std::string previousColourStr = strtok_r(const_cast<char*>(mapping.c_str()), ">", &savePtr);
+        std::string previousColourStr = strtok_r(mapping.data(), ">", &savePtr);
         std::string newColourStr = strtok_r(nullptr, ">", &savePtr);
 
         previousColour = std::stoi(previousColourStr);

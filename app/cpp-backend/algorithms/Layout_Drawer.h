@@ -82,12 +82,6 @@ public:
         double marginPadding;
         double pullUpCoeff;
 
-        using SpringForceCalculatorT = std::function<std::pair<double, double>(std::pair<double, double>)>;
-        SpringForceCalculatorT springFCalculator;
-        using RepulsionForceCalculatorT = std::function<std::pair<double, double>(std::pair<double, double>, bool)>;
-        RepulsionForceCalculatorT repulsionFCalculator;
-        double maxRadiusOfRepulsionField;
-        double fineTuningForceMoveCoeff;
 
         double minBoxWidthForUncoloured;
         double minYDistanceBetweenUncolouredLevels;
@@ -251,6 +245,9 @@ private:
         const std::pair<double, double>& boxBounds
     );
 
+    /// @brief Orders colours by leaf status and the first level of their children.
+    std::vector<uint32_t> findNestedColourOrder() const;
+
     void drawNestedColourSubgraphs(
         const std::vector<uint32_t>& colourOrder
     );
@@ -346,6 +343,7 @@ private:
 
     std::optional<std::string> m_optLogGraphId;
 
+    /// @brief Sets a common Y coordinate for each assigned graph level.
     void adjustYCoordinatesToUniformLevels();
 
 };
