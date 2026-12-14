@@ -14,7 +14,6 @@
 #include "../data-structures/Bucketified_Line_Segment.hpp"
 #include "../data-structures/One_Pair_Field_Array_Wrapper.hpp"
 #include "../graph-preprocessing/edge_and_vertex_processing_functions.h"
-#include "../data-structures/Cartesian_Surface_Grid.h"
 #include "../utils/arithmetic_ops_for_pair_overloads.hpp"
 #include "../logging/boost_logging.hpp"
 
@@ -30,8 +29,6 @@ using SparseArray = data_structures::SparseArray<T, true>;
 template <typename T>
 using ArrayOfArraysInterface = data_structures::ArrayOfArraysInterface<T>;
 using Vertex = data_structures::GraphInterface::Vertex;
-template <typename T, typename LC, typename I>
-using CartesianSurfaceGrid = data_structures::CartesianSurfaceGrid<T, LC, I>;
 template <typename T, typename LC, typename I>
 using BucketifiedLineSegment = data_structures::BucketifiedLineSegment<T, LC, I>;
 template <typename T, typename R, typename S, size_t PairIndex>
