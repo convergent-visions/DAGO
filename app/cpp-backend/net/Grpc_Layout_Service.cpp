@@ -1,11 +1,21 @@
 #include "Grpc_Layout_Service.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstdio>
 #include <fstream>
 #include <limits>
+#include <memory>
+#include <optional>
+#include <sstream>
+#include <string_view>
 #include <thread>
+#include <vector>
 #include <boost/filesystem.hpp>
+#include <boost/uuid/uuid.hpp>
+#include <boost/uuid/uuid_generators.hpp>
+#include <boost/uuid/uuid_io.hpp>
 
 #include "../graph-preprocessing/assign_levels.h"
 #include "../utils/input_generation_for_qap.h"
@@ -16,6 +26,11 @@
 namespace net {
 
 namespace {
+
+using ColourHierarchyNode = GraphColourer::ColourHierarchyNode;
+
+constexpr std::string_view qapSolverScriptPath = "/app/py_qap_solving_scripts/biq_bin_qap_solver.py";
+constexpr char qapMappingSeparator = '>';
 
 /// @brief Converts the RPC colouring overrides to effective algorithm parameters.
 GraphColourer::AlgorithmParams makeColouringParams(const GraphColourerParams& overrides) {
@@ -41,18 +56,224 @@ LayoutDrawer::AlgorithmParams makeDrawingParams(const LayoutDrawerParams& overri
     return algorithms::createLayoutDrawerAlgParams(params);
 }
 
-/// @brief Removes the QAP input file if request processing exits early.
-struct QapInputCleanup {
+/// @brief Removes the QAP input file once request processing leaves its scope.
+struct QapInputFileRemover {
     const boost::filesystem::path& path;
-    bool active = true;
 
-    ~QapInputCleanup() {
-        if (active) {
-            boost::system::error_code error;
-            boost::filesystem::remove(path, error);
-        }
+    ~QapInputFileRemover() {
+        boost::system::error_code error;
+        boost::filesystem::remove(path, error);
     }
 };
+
+/// @brief Writes one indented line per colour of the hierarchy, deepest children last.
+void writeColourHierarchy(
+    std::ostream& outputStream, const ColourHierarchyNode& colourHierarchyNode, uint32_t indent = 1
+) {
+    outputStream << std::string(indent, '-') << " " << colourHierarchyNode.colour << "\n";
+    for (const auto& colourNodeChildPtr : colourHierarchyNode.childrenPtrs) {
+        writeColourHierarchy(outputStream, *colourNodeChildPtr, indent + 1);
+    }
+}
+
+/// @brief Appends a human readable dump of the hierarchy and of the vertices of every colour.
+void appendColourHierarchyDescription(
+    const ColourHierarchyNode& colourHierarchyNode, std::string& description, uint32_t indent = 1
+) {
+    description += " ";
+    description.append(indent, '-');
+    description += " " + std::to_string(colourHierarchyNode.colour);
+    description += " vertices: [";
+    bool isFirstVertex = true;
+    for (const uint32_t vIndex : colourHierarchyNode.verticesOfColour) {
+        if (!isFirstVertex) description += ", ";
+        description += std::to_string(vIndex);
+        isFirstVertex = false;
+    }
+    description += "]\n";
+
+    for (const auto& childNodePtr : colourHierarchyNode.childrenPtrs) {
+        appendColourHierarchyDescription(*childNodePtr, description, indent + 1);
+    }
+}
+
+/// @brief Builds the dump of the whole hierarchy; only called when a sink accepts the record.
+std::string describeColourHierarchy(const ColourHierarchyNode& colourHierarchyRoot) {
+    std::string description;
+    appendColourHierarchyDescription(colourHierarchyRoot, description);
+    return description;
+}
+
+/// @brief Indexes every node of the hierarchy by the colour it currently carries.
+void collectColourHierarchyNodesByColour(
+    ColourHierarchyNode& colourHierarchyNode, std::vector<ColourHierarchyNode*>& nodesByColour
+) {
+    nodesByColour[colourHierarchyNode.colour] = &colourHierarchyNode;
+    for (const auto& colourNodeChildPtr : colourHierarchyNode.childrenPtrs) {
+        collectColourHierarchyNodesByColour(*colourNodeChildPtr, nodesByColour);
+    }
+}
+
+/// @brief Restores the ascending colour order of the children after a recolouring.
+void sortChildrenByColourRecursively(ColourHierarchyNode& colourHierarchyNode) {
+    if (colourHierarchyNode.childrenPtrs.size() > 1) {
+        std::sort(
+            colourHierarchyNode.childrenPtrs.begin(),
+            colourHierarchyNode.childrenPtrs.end(),
+            [](
+                const std::unique_ptr<ColourHierarchyNode>& firstChildNodePtr,
+                const std::unique_ptr<ColourHierarchyNode>& secondChildNodePtr
+            ) {
+                return firstChildNodePtr->colour < secondChildNodePtr->colour;
+            }
+        );
+    }
+
+    for (auto& colourChildPtr : colourHierarchyNode.childrenPtrs) {
+        sortChildrenByColourRecursively(*colourChildPtr);
+    }
+}
+
+/// @brief Runs the QAP solver script and returns whatever it printed, or nothing on failure.
+std::optional<std::string> runQapSolverScript(const std::string& qapInputFilePath) {
+    const std::string command =
+        "python3 " + std::string(qapSolverScriptPath) + " " + qapInputFilePath;
+
+    const std::unique_ptr<FILE, decltype(&pclose)> qapPipe(popen(command.c_str(), "r"), pclose);
+    if (!qapPipe) {
+        logging::log_warning("Skipping QAP as something went wrong...");
+        return std::nullopt;
+    }
+
+    std::array<char, 1024> buffer = {0};
+    std::string readBytes;
+    while (fgets(buffer.data(), buffer.size(), qapPipe.get()) != nullptr) {
+        readBytes += buffer.data();
+    }
+    return readBytes;
+}
+
+/// @brief Reads the "oldColour>newColour" pairs the solver printed, in the order it printed them.
+std::vector<std::pair<uint32_t, uint32_t>> parseQapColourMapping(const std::string& solverOutput) {
+    std::vector<std::pair<uint32_t, uint32_t>> colourMapping;
+    std::stringstream solverOutputStream(solverOutput);
+    std::string mapping;
+    while (solverOutputStream >> mapping) {
+        const size_t separatorPosition = mapping.find(qapMappingSeparator);
+        if (separatorPosition == std::string::npos) {
+            logging::log_warning("Ignoring malformed QAP colour mapping: " + mapping + ".");
+            continue;
+        }
+        colourMapping.emplace_back(
+            std::stoi(mapping.substr(0, separatorPosition)),
+            std::stoi(mapping.substr(separatorPosition + 1))
+        );
+    }
+    return colourMapping;
+}
+
+/// @brief Joins the colour mapping back into the "a>b, c>d" form used by the log record.
+std::string describeColourMapping(const std::vector<std::pair<uint32_t, uint32_t>>& colourMapping) {
+    std::string description;
+    for (const auto& [previousColour, newColour] : colourMapping) {
+        if (!description.empty()) description += ", ";
+        description += std::to_string(previousColour);
+        description += qapMappingSeparator;
+        description += std::to_string(newColour);
+    }
+    return description;
+}
+
+/// @brief Applies the colour mapping returned by the external QAP solver.
+void recolourGraphWithQapResult(
+    ColouredGraph& graph, ColourHierarchyNode& colourHierarchyRoot, const std::string& qapInputFilePath
+) {
+    const auto solverOutput = runQapSolverScript(qapInputFilePath);
+    if (!solverOutput.has_value()) return;
+
+    const auto colourMapping = parseQapColourMapping(*solverOutput);
+
+    uint32_t maxColourIndex = 0;
+    for (const auto& mapping : colourMapping) {
+        maxColourIndex = std::max(maxColourIndex, mapping.first);
+    }
+
+    std::vector<ColourHierarchyNode*> nodesByColour(maxColourIndex + 1, nullptr);
+    collectColourHierarchyNodesByColour(colourHierarchyRoot, nodesByColour);
+
+    for (const auto& [previousColour, newColour] : colourMapping) {
+        ColourHierarchyNode& recolouredNode = *nodesByColour[previousColour];
+        recolouredNode.colour = newColour;
+        for (const uint32_t vIndex : recolouredNode.verticesOfColour) {
+            graph.setVertexColour(vIndex, newColour);
+        }
+    }
+
+    logging::log_debug([&] { return "Recolouring in graph: " + describeColourMapping(colourMapping) + "."; });
+    sortChildrenByColourRecursively(colourHierarchyRoot);
+}
+
+/// @brief Writes the hierarchy and the interaction matrix for the external QAP solver, then runs it.
+void orderColoursWithQap(ColouredGraph& graph, ColourHierarchyNode& colourHierarchyRoot) {
+    boost::uuids::random_generator generateUuid;
+    const auto qapInputFilePath =
+        boost::filesystem::temp_directory_path() /
+        boost::filesystem::unique_path("temp-" + boost::uuids::to_string(generateUuid()));
+
+    const QapInputFileRemover removeQapInputFile{qapInputFilePath};
+    {
+        std::ofstream qapInputFile(qapInputFilePath.string());
+        writeColourHierarchy(qapInputFile, colourHierarchyRoot);
+        auto [F, FPrim] = utils::createFMatricesForColoursQAP(colourHierarchyRoot, graph);
+
+        qapInputFile << "\n";
+        qapInputFile << F.getRowCount() << " " << F.getColCount() << "\n";
+        qapInputFile << "\n";
+
+        const size_t rowCount = F.getRowCount();
+        for (size_t i = 0; i < rowCount; ++i) {
+            auto& Fi = F.getIthRow(i);
+            for (auto it = Fi.begin(); it != Fi.end(); ++it) {
+                const auto [j, fij] = it.getIndexAndValuePtr();
+                if (*fij != 0) {
+                    qapInputFile << "F " << i << " " << j << " " << *fij << "\n";
+                }
+            }
+        }
+    }
+
+    recolourGraphWithQapResult(graph, colourHierarchyRoot, qapInputFilePath.string());
+}
+
+/// @brief Mirrors the layout, so that the topological levels grow downwards.
+void flipYCoordinates(std::vector<std::pair<double, double>>& graphLayout) {
+    for (auto& [x, y] : graphLayout) y = -y;
+}
+
+/// @brief Adds the absolute axis minima and their padding to each position.
+void pushLayoutToFirstQuarterOfCartesianSpace(
+    std::vector<std::pair<double, double>>& graphLayout, double xPadding = 0.25, double yPadding = 0.25
+) {
+    if (xPadding < 0 || yPadding < 0) {
+        throw std::runtime_error{
+            "Push Layout to 1st Quarter of Cartesian Space error: both xPadding and yPadding must be positive"
+        };
+    }
+
+    double minX = std::numeric_limits<double>::max();
+    double minY = std::numeric_limits<double>::max();
+    for (const auto& [x, y] : graphLayout) {
+        minX = std::min(minX, x);
+        minY = std::min(minY, y);
+    }
+
+    const double offsetX = std::abs(minX) + xPadding;
+    const double offsetY = std::abs(minY) + yPadding;
+    for (auto& [x, y] : graphLayout) {
+        x += offsetX;
+        y += offsetY;
+    }
+}
 
 }
 
@@ -66,6 +287,7 @@ grpc::Status GrpcLayoutService::computeGraphLayout(
 
     bool computationSuccessful = false;
 
+    // The request runs on an own thread, so that the recursive layout stages get a full stack.
     std::thread executionThread([this, edgeList, response, &graphId, &computationSuccessful] {
         try {
             processLayoutRequest(*edgeList, *response, graphId);
@@ -145,24 +367,20 @@ void GrpcLayoutService::processLayoutRequest(
         logging::log_trace(
             "Preparing to run QAP for graph with id = " + graphId + "..."
         );
-        std::string preQAPColourHierarchyString;
-        buildColourHierarchyString(*colourHierarchyRootPtr, preQAPColourHierarchyString);
-        logging::log_info(
-            "Colour hierarchy structure before QAP for graph with id = " +
-            graphId + ":\n" + preQAPColourHierarchyString + "."
-        );
+        logging::log_info([&] {
+            return "Colour hierarchy structure before QAP for graph with id = " +
+                graphId + ":\n" + describeColourHierarchy(*colourHierarchyRootPtr) + ".";
+        });
 
-        callQAPPythonScript(colouredGraph, *colourHierarchyRootPtr);
+        orderColoursWithQap(colouredGraph, *colourHierarchyRootPtr);
         logging::log_info(
             "Ran QAP for graph with id = " + graphId + "."
         );
 
-        std::string colourHierarchyString;
-        buildColourHierarchyString(*colourHierarchyRootPtr, colourHierarchyString);
-        logging::log_info(
-            "Result colour hierarchy structure for graph with id = " + graphId + ":\n" +
-            colourHierarchyString + "."
-        );
+        logging::log_info([&] {
+            return "Result colour hierarchy structure for graph with id = " + graphId + ":\n" +
+                describeColourHierarchy(*colourHierarchyRootPtr) + ".";
+        });
     }
 
     logging::log_trace(
@@ -185,7 +403,7 @@ void GrpcLayoutService::processLayoutRequest(
     );
 
     response.clear_layoutpositions();
-    for (const auto [x, y] : positions) {
+    for (const auto& [x, y] : positions) {
         CartesianCoord* newLayoutPositionPtr = response.add_layoutpositions();
         newLayoutPositionPtr->set_x(x);
         newLayoutPositionPtr->set_y(y);
@@ -194,222 +412,6 @@ void GrpcLayoutService::processLayoutRequest(
         "Finished processing layout computation rpc for graph with id = "
         + graphId + "."
     );
-}
-
-
-void GrpcLayoutService::fillFileWithColourHierarchy(
-    std::ofstream& outputFileStream,
-    const GraphColourer::ColourHierarchyNode& colourHierarchyNode,
-    uint32_t indent
-) const {
-    std::string indentStr;
-    indentStr.reserve(indent);
-    for (uint32_t i=0; i<indent; ++i) indentStr += "-";
-    std::cout << indentStr << " " << colourHierarchyNode.colour << "\n";
-    outputFileStream << indentStr << " " << colourHierarchyNode.colour << "\n";
-    for (const auto& colourNodeChildPtr : colourHierarchyNode.childrenPtrs) {
-        fillFileWithColourHierarchy(
-            outputFileStream, *colourNodeChildPtr, indent+1
-        );
-    }
-}
-
-
-/// @brief Writes the hierarchy and interaction matrix for the external QAP solver.
-void GrpcLayoutService::callQAPPythonScript(
-    ColouredGraph& graph,
-    GraphColourer::ColourHierarchyNode& colourHierarchyRoot
-) const {
-    boost::uuids::random_generator graphUUIDGenerator;
-    boost::uuids::uuid uuid = graphUUIDGenerator();
-    const auto inputPath =
-        boost::filesystem::temp_directory_path() /
-        boost::filesystem::unique_path("temp-" + boost::uuids::to_string(uuid));
-
-    QapInputCleanup cleanup{inputPath};
-    std::ofstream f(inputPath.string());
-    fillFileWithColourHierarchy(f, colourHierarchyRoot);
-    auto [F, FPrim] = utils::createFMatricesForColoursQAP(
-        colourHierarchyRoot, graph
-    );
-
-    f << "\n";
-    f << F.getRowCount() << " " << F.getColCount() << "\n";
-    f << "\n";
-
-    size_t n = F.getRowCount();
-    for (size_t i=0; i<n; ++i) {
-        auto& Fi = F.getIthRow(i);
-        for (auto it=Fi.begin(); it!=Fi.end(); ++it) {
-            auto [j, fij] = it.getIndexAndValuePtr();
-            if (*fij != 0) {
-                f << "F " << i << " " << j << " " << *fij << "\n";
-            }
-        }
-    }
-
-    f.close();
-    callQAPScriptAndModifyColourHierarchy(graph, colourHierarchyRoot, inputPath.string());
-    boost::filesystem::remove(inputPath);
-    cleanup.active = false;
-}
-
-
-/// @brief Applies the colour mapping returned by the external QAP solver.
-void GrpcLayoutService::callQAPScriptAndModifyColourHierarchy(
-    ColouredGraph& graph,
-    GraphColourer::ColourHierarchyNode& colourHierarchyRoot,
-    const std::string& colourHierarchyAndFMatrixPathFile
-) const {
-
-    constexpr std::string_view qapPyScriptPath = "/app/py_qap_solving_scripts/biq_bin_qap_solver.py";
-    std::string command = "python3 " + std::string(qapPyScriptPath) + " " + colourHierarchyAndFMatrixPathFile;
-
-    std::unique_ptr<FILE, decltype(&pclose)> qapPipe = std::unique_ptr<FILE, decltype(&pclose)>(
-        popen(command.c_str(), "r"), pclose
-    );
-
-    std::array<char, 1024> buffer = {0};
-    std::string readBytes;
-
-    if (!qapPipe) {
-        logging::log_warning(
-            "Skipping QAP as something went wrong..."
-        );
-
-        return;
-    }
-
-    while (fgets(buffer.data(), buffer.size(), qapPipe.get()) != nullptr) {
-        readBytes += buffer.data();
-    }
-
-    uint32_t maxColourIndex = 0;
-    std::stringstream qapMappingStream(readBytes);
-    std::string mapping;
-    char* savePtr;
-    uint32_t previousColour, newColour;
-    while (qapMappingStream >> mapping) {
-        std::string previousColourStr = strtok_r(mapping.data(), ">", &savePtr);
-        previousColour = std::stoi(previousColourStr);
-        maxColourIndex = std::max(maxColourIndex, previousColour);
-    }
-
-    std::vector<GraphColourer::ColourHierarchyNode*> colourHierarchyNodesPtrs(maxColourIndex+1, nullptr);
-    fillVectorOfColourHierarchyNodesPtr(colourHierarchyRoot, colourHierarchyNodesPtrs);
-
-    std::string recolouringStr = "";
-
-    qapMappingStream = std::stringstream(readBytes);
-    while (qapMappingStream >> mapping) {
-        recolouringStr += (recolouringStr.empty() ? "" : ", ") + mapping;
-        std::string previousColourStr = strtok_r(mapping.data(), ">", &savePtr);
-        std::string newColourStr = strtok_r(nullptr, ">", &savePtr);
-
-        previousColour = std::stoi(previousColourStr);
-        newColour = std::stoi(newColourStr);
-        auto examinedColourHierarchyNode = colourHierarchyNodesPtrs[previousColour];
-        examinedColourHierarchyNode->colour = newColour;
-        for (uint32_t vIndex : examinedColourHierarchyNode->verticesOfColour) {
-            graph.setVertexColour(vIndex, newColour);
-        }
-    }
-
-    logging::log_debug(
-        "Recolouring in graph: " + recolouringStr + "."
-    );
-    sortChildrenInColourHierarchyNodeWithRecursion(colourHierarchyRoot);
-}
-
-
-void GrpcLayoutService::fillVectorOfColourHierarchyNodesPtr(
-    const GraphColourer::ColourHierarchyNode& colourHierarchyNode,
-    std::vector<GraphColourer::ColourHierarchyNode*>& colourHierarchyNodesPtrs
-) const {
-
-    uint32_t colour = colourHierarchyNode.colour;
-    colourHierarchyNodesPtrs[colour] = const_cast<GraphColourer::ColourHierarchyNode*>(
-        &colourHierarchyNode
-    );
-
-    for (const auto& colourNodeChildPtr : colourHierarchyNode.childrenPtrs) {
-        fillVectorOfColourHierarchyNodesPtr(*colourNodeChildPtr, colourHierarchyNodesPtrs);
-    }
-}
-
-
-void GrpcLayoutService::sortChildrenInColourHierarchyNodeWithRecursion(
-    GraphColourer::ColourHierarchyNode& colourHierarchyNode
-) const {
-
-    if (colourHierarchyNode.childrenPtrs.size() <= 1) return;
-    std::sort(
-        colourHierarchyNode.childrenPtrs.begin(),
-        colourHierarchyNode.childrenPtrs.end(),
-        [](
-            const std::unique_ptr<GraphColourer::ColourHierarchyNode>& firstChildNodePtr,
-            const std::unique_ptr<GraphColourer::ColourHierarchyNode>& secondChildNodePtr
-        ) -> bool {
-            return firstChildNodePtr->colour < secondChildNodePtr->colour;
-        }
-    );
-
-    for (auto& colourChildPtr : colourHierarchyNode.childrenPtrs) {
-        sortChildrenInColourHierarchyNodeWithRecursion(*colourChildPtr);
-    }
-}
-
-
-/// @brief Adds the absolute axis minima and their padding to each position.
-void GrpcLayoutService::pushLayoutToFirstQuarterOfCartesianSpace(
-    std::vector<std::pair<double, double>>& graphLayout, double xPadding, double yPadding
-) {
-    if (xPadding < 0 || yPadding < 0) {
-        throw std::runtime_error{
-            "Push Layout to 1st Quarter of Cartesian Space error: both xPadding and yPadding must be positive"
-        };
-    }
-    double minX = std::numeric_limits<double>::max();
-    double minY = std::numeric_limits<double>::max();
-    const uint32_t vertexCount = graphLayout.size();
-    for (uint32_t index = 0; index < vertexCount; ++index) {
-        const auto& [x, y] = graphLayout[index];
-        minX = std::min(minX, x);
-        minY = std::min(minY, y);
-    }
-
-    const double offsetX = std::abs(minX) + xPadding;
-    const double offsetY = std::abs(minY) + yPadding;
-    for (uint32_t index = 0; index < vertexCount; ++index) {
-        auto& [x, y] = graphLayout[index];
-        x += offsetX;
-        y += offsetY;
-    }
-}
-
-
-void GrpcLayoutService::buildColourHierarchyString(
-    const GraphColourer::ColourHierarchyNode& colourHierarchyNode,
-    std::string& colourHierarchyString, uint32_t indent
-) const {
-
-    colourHierarchyString += " ";
-    for (uint32_t i=0; i<indent; ++i) {
-        colourHierarchyString += "-";
-    }
-    colourHierarchyString += " " + std::to_string(colourHierarchyNode.colour);
-    colourHierarchyString += " vertices: [";
-    uint32_t n = colourHierarchyNode.verticesOfColour.size();
-    for (uint32_t i=0; i<n; ++i) {
-        colourHierarchyString += (i == 0 ? "" : ", ") + std::to_string(colourHierarchyNode.verticesOfColour[i]);
-    }
-    colourHierarchyString += "]\n";
-
-    for (const auto& childNodePtr : colourHierarchyNode.childrenPtrs) {
-        buildColourHierarchyString(
-            *childNodePtr, colourHierarchyString, indent+1
-        );
-    }
 }
 
 }
