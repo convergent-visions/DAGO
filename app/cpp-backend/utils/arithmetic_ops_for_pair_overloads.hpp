@@ -5,7 +5,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace traits {
+namespace utils {
 
 /// @brief Returns the Euclidean distance between two Cartesian points.
 template <typename T>

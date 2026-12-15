@@ -727,7 +727,7 @@ void LayoutDrawer::fixUpwardPointingEdgesInColourNodeChildren(const ColourHierar
         const std::pair<double, double>& uPosition = m_layoutPositions[uIndex];
         const std::pair<double, double>& vPosition = m_layoutPositions[vIndex];
 
-        double d = traits::cartesian_distance(uPosition, vPosition);
+        double d = utils::cartesian_distance(uPosition, vPosition);
         double absYDiff = std::abs(uPosition.second - vPosition.second);
         double sinAlpha = std::sin(absYDiff / d);
         double alpha = std::asin(sinAlpha);

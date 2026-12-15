@@ -1,12 +1,13 @@
 #ifndef UTILS__COUNTING_ALLOCATOR_H
-#define UTILS__COUNTINT_ALLOCATOR_H
+#define UTILS__COUNTING_ALLOCATOR_H
 
-#include <vector>
 #include <memory>
-#include <iostream>
 
 namespace utils {
 
+/// @brief An allocator that keeps track of how many bytes its containers currently hold.
+/// @details Allocators rebound from one another share a single counter, so the figure covers
+///          every container that was built from the same original allocator.
 template <typename T>
 class CountingAllocator : public std::allocator<T> {
 
@@ -17,11 +18,6 @@ public:
     using std::allocator<T>::allocate;
     using std::allocator<T>::deallocate;
     using value_type = T;
-
-    // CountingAllocator() : BaseClass{}, m_bytesAllocatedPtr{std::make_shared<size_t>(0)} {
-    //     std::cout << m_bytesAllocatedPtr << "\n";
-    //     std::cout << *m_bytesAllocatedPtr << "\n\n";
-    // }
 
     CountingAllocator() : BaseClass{} {}
 
@@ -35,8 +31,8 @@ public:
         BaseClass{},
         m_bytesAllocatedPtr{std::move(otherAllocator.m_bytesAllocatedPtr)} {}    
 
+    /// @brief Returns the live byte count, or zero for an allocator whose counter was moved out.
     size_t getAllocatedBytes() const {
-        // std::cout << "Bytes allocated ptr: " << m_bytesAllocatedPtr << "\n";
         return m_bytesAllocatedPtr != nullptr ? *m_bytesAllocatedPtr : 0;
     }    
 
@@ -50,17 +46,20 @@ public:
         BaseClass::deallocate(p, n);
     }
 
-    // Should be private but I can't be bothered with compilation errors.
-    std::shared_ptr<size_t> m_bytesAllocatedPtr = std::make_shared<size_t>(0);
-    // std::shared_ptr<size_t> m_bytesAllocatedPtr = nullptr;
-
     using propagate_on_container_copy_assignment = std::true_type;
     using propagate_on_container_move_assignment = std::true_type;
     using propagate_on_container_swap = std::true_type;
 
     template <class R> struct rebind {using other = CountingAllocator<R>;};
+
+private:
+
+    // Every rebound instantiation reaches for the counter of the one it is built from.
+    template <typename R> friend class CountingAllocator;
+
+    std::shared_ptr<size_t> m_bytesAllocatedPtr = std::make_shared<size_t>(0);
 };
 
 }
 
-#endif 
+#endif

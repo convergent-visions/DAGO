@@ -136,7 +136,7 @@ private:
         if constexpr (utils::is_reference_wrapper_v<LocationContainer>) {
             return m_locationContainer.get()[(LocationContainerIndex) element];
         }
-        if constexpr (utils::is_lvalue_reference_v<LocationContainer>) {
+        if constexpr (std::is_lvalue_reference_v<LocationContainer>) {
             return m_locationContainer[(LocationContainerIndex) element];
         }
     }
@@ -154,7 +154,7 @@ private:
         if constexpr (utils::is_reference_wrapper_v<LocationContainer>) {
             (m_locationContainer.get()[(LocationContainerIndex) element]) = newPosition;
         }
-        if constexpr (utils::is_lvalue_reference_v<LocationContainerIndex>) {
+        if constexpr (std::is_lvalue_reference_v<LocationContainerIndex>) {
             m_locationContainer[(LocationContainerIndex) element] = newPosition;
         }
     }
