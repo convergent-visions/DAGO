@@ -412,11 +412,12 @@ void LayoutDrawer::buildBaseCumFInterspring(EqualColourDepthColourFinderT&& equa
             const auto contribution = m_algorithmParams.FInterspringCalculator(
                 uColourFixed, uLevel, vColourFixed, graph.getVertex(vIndex).level
             );
-            logging::log_trace_v(
-                "For u = " + std::to_string(uIndex) + ", v = " + std::to_string(vIndex) + " adding (" +
-                std::to_string(contribution.first) + ", " +
-                std::to_string(contribution.second) + ") to u cum interspring."
-            );
+            logging::log_trace_v([&] {
+                return
+                    "For u = " + std::to_string(uIndex) + ", v = " + std::to_string(vIndex) + " adding (" +
+                    std::to_string(contribution.first) + ", " +
+                    std::to_string(contribution.second) + ") to u cum interspring.";
+            });
             accumulateInterspring(m_cumFInterspring[uIndex], contribution);
         }
 
@@ -541,24 +542,26 @@ double LayoutDrawer::findLayoutForColouredSubgraph(
         ).getNestedArrayView(0)[0]
     );
 
-    logging::log_debug(
-        "Finding layout for coloured subgraph (colour = " + std::to_string(colour)
-        + " in graph" + (m_optLogGraphId.has_value() ? (" with id = " + m_optLogGraphId.value()) : "")
-        + ", starting position for colour root = (" + std::to_string(startingPositionForColourRoot.first) 
-        + ", " + std::to_string(startingPositionForColourRoot.second) + "), box bounds along x axis: ("
-        + std::to_string(boxBounds.first) + ", " + std::to_string(boxBounds.second) + ")..."
-    );
+    logging::log_debug([&] {
+        return
+            "Finding layout for coloured subgraph (colour = " + std::to_string(colour)
+            + " in graph" + (m_optLogGraphId.has_value() ? (" with id = " + m_optLogGraphId.value()) : "")
+            + ", starting position for colour root = (" + std::to_string(startingPositionForColourRoot.first) 
+            + ", " + std::to_string(startingPositionForColourRoot.second) + "), box bounds along x axis: ("
+            + std::to_string(boxBounds.first) + ", " + std::to_string(boxBounds.second) + ")...";
+    });
 
     double largestYCoord = findInitialLayoutForColouredSubgraph(
         const_cast<ArrayOfArraysInterface<uint32_t>&>(verticesPerLevelForColour), 
         startingPositionForColourRoot, boxBounds
     ); 
 
-    logging::log_trace(
-        "Found initial layout for subgraph (colour = " + std::to_string(colour)
-        + " for graph" + (m_optLogGraphId.has_value() ? (" with id = " + m_optLogGraphId.value()) : "")
-        + ")."
-    );
+    logging::log_trace([&] {
+        return
+            "Found initial layout for subgraph (colour = " + std::to_string(colour)
+            + " for graph" + (m_optLogGraphId.has_value() ? (" with id = " + m_optLogGraphId.value()) : "")
+            + ").";
+    });
 
     return boxBounds.second;
 }
@@ -617,17 +620,18 @@ void LayoutDrawer::drawNestedColourSubgraphs(const std::vector<uint32_t>& colour
     }
     colourOrderStr += ">";
     
-    logging::log_debug(
-        "Colour ordering in drawing nested for graph" +
-        std::string(m_optLogGraphId.has_value() ? " with id = " + m_optLogGraphId.value() : "") +
-        ": " + colourOrderStr + "."
-    );
+    logging::log_debug([&] {
+        return
+            "Colour ordering in drawing nested for graph" +
+            std::string(m_optLogGraphId.has_value() ? " with id = " + m_optLogGraphId.value() : "") +
+            ": " + colourOrderStr + ".";
+    });
     
     for (uint32_t i=0; i<n; ++i) {
         auto colourNodeI = m_colourNodesPtrs[colourOrder[i]];
         if (colourNodeI->childrenPtrs.empty()) continue;
         uint32_t colourI = colourNodeI->colour;
-        logging::log_trace("Now logging " + std::to_string(colourOrder[i]) + "...");
+        logging::log_trace([&] { return "Now logging " + std::to_string(colourOrder[i]) + "..."; });
 
         double maxAbsDistanceAlongXAxis = 0;
         double nestedLeftBoxBound = m_colourSubgraphsXBoxBounds[colourI].first;
@@ -889,12 +893,13 @@ double LayoutDrawer::findInitialLayoutForColouredSubgraph(
             uint32_t vIndex = Vk[i];
             uint32_t vLevel = graph.getVertex(vIndex).level;
             // TODO: Optimize function call by precomputing W / m_algorithmParams.sCoeff
-            logging::log_trace_vv(
-                "Building FCollection and preparing to find xOpt for vertice " +
-                std::to_string(vIndex) + " at level " + std::to_string(vLevel) + 
-                " in the graph" + std::string(m_optLogGraphId.has_value() ? " with id " + m_optLogGraphId.value() : "") +
-                "..."
-            );
+            logging::log_trace_vv([&] {
+                return
+                    "Building FCollection and preparing to find xOpt for vertice " +
+                    std::to_string(vIndex) + " at level " + std::to_string(vLevel) + 
+                    " in the graph" + std::string(m_optLogGraphId.has_value() ? " with id " + m_optLogGraphId.value() : "") +
+                    "...";
+            });
             auto FCollectionV = buildFCollectionForVertex(
                 vIndex, alreadyDrawnInVk, W / (Vk.size() * m_algorithmParams.sCoeff)
             );
@@ -922,15 +927,17 @@ double LayoutDrawer::findInitialLayoutForColouredSubgraph(
                         }
                     }
                     if (skipAddingNoise) {
-                        logging::log_trace_v(
-                            "Will skip adding noise for vertex " + std::to_string(vIndex) + "."
-                        );
+                        logging::log_trace_v([&] {
+                            return
+                                "Will skip adding noise for vertex " + std::to_string(vIndex) + ".";
+                        });
                     }
                 } catch (const std::runtime_error& e) {
-                    logging::log_warning(
-                        "Got the following error when attempting to check Fp consistency for vertex " +
-                        std::to_string(vIndex) + ": " + e.what()
-                    );
+                    logging::log_warning([&] {
+                        return
+                            "Got the following error when attempting to check Fp consistency for vertex " +
+                            std::to_string(vIndex) + ": " + e.what();
+                    });
                     skipAddingNoise = false;
                 }
                 // NOTE: This does not add noise, the condition check just sounds slightly misleading
@@ -946,19 +953,21 @@ double LayoutDrawer::findInitialLayoutForColouredSubgraph(
                 vPositionX = (W - m_algorithmParams.marginPadding) * _signum(FInterspringX);
                 vPositionX = std::max(leftBoxBound, std::min(rightBoxBound, vPositionX));
             }
-            logging::log_trace_vv(
-                "Found xOpt for vertice " +
-                std::to_string(vIndex) + " at level " + std::to_string(vLevel) + 
-                " in the graph" + std::string(m_optLogGraphId.has_value() ? " with id " + m_optLogGraphId.value() : "") +
-                ", it is as follows: " + std::to_string(vPositionX) + "."
-            );
+            logging::log_trace_vv([&] {
+                return
+                    "Found xOpt for vertice " +
+                    std::to_string(vIndex) + " at level " + std::to_string(vLevel) + 
+                    " in the graph" + std::string(m_optLogGraphId.has_value() ? " with id " + m_optLogGraphId.value() : "") +
+                    ", it is as follows: " + std::to_string(vPositionX) + ".";
+            });
 
-            logging::log_trace_vv(
-                "Adding noise to xOpt for vertice " +
-                std::to_string(vIndex) + " at level " + std::to_string(vLevel) + 
-                " in the graph" + std::string(m_optLogGraphId.has_value() ? " with id " + m_optLogGraphId.value() : "") +
-                "..."
-            );
+            logging::log_trace_vv([&] {
+                return
+                    "Adding noise to xOpt for vertice " +
+                    std::to_string(vIndex) + " at level " + std::to_string(vLevel) + 
+                    " in the graph" + std::string(m_optLogGraphId.has_value() ? " with id " + m_optLogGraphId.value() : "") +
+                    "...";
+            });
             // double optVPositionX = vPositionX;
             uint32_t m = static_cast<uint32_t>(FCollectionV.size());
             // if (false) {
@@ -974,12 +983,13 @@ double LayoutDrawer::findInitialLayoutForColouredSubgraph(
             alreadyDrawnInVk.emplace(vIndex);
             m_lastFpIndices[vIndex] = {colour, FCollectionV.extractFpVertexIndices()};
 
-            logging::log_trace_vv(
-                "Added noise to xOpt for vertice " +
-                std::to_string(vIndex) + " at level " + std::to_string(vLevel) + 
-                " in the graph" + std::string(m_optLogGraphId.has_value() ? " with id " + m_optLogGraphId.value() : "") +
-                ", noisy xOpt is as follows: " + std::to_string(vPositionX) + ", also marked vertice as already drawn."
-            );
+            logging::log_trace_vv([&] {
+                return
+                    "Added noise to xOpt for vertice " +
+                    std::to_string(vIndex) + " at level " + std::to_string(vLevel) + 
+                    " in the graph" + std::string(m_optLogGraphId.has_value() ? " with id " + m_optLogGraphId.value() : "") +
+                    ", noisy xOpt is as follows: " + std::to_string(vPositionX) + ", also marked vertice as already drawn.";
+            });
         }
 
         // Create gaps between vertices
@@ -995,17 +1005,19 @@ double LayoutDrawer::findInitialLayoutForColouredSubgraph(
                     return a.second < b.second;
                 } 
             );
-            logging::log_trace(
-                "Moving elements to the interval for colour " + std::to_string(colour) +
-                " at level " + std::to_string(k) + " in graph" +
-                std::string(m_optLogGraphId.has_value() ? " with id " + m_optLogGraphId.value() : "") + "..."
-            );
+            logging::log_trace([&] {
+                return
+                    "Moving elements to the interval for colour " + std::to_string(colour) +
+                    " at level " + std::to_string(k) + " in graph" +
+                    std::string(m_optLogGraphId.has_value() ? " with id " + m_optLogGraphId.value() : "") + "...";
+            });
             moveElementsToTheInterval(boxBounds, VkVerticesXPositions);
-            logging::log_debug(
-                "Moving elements to the interval for colour " + std::to_string(colour) +
-                " at level " + std::to_string(k) + " in graph" +
-                std::string(m_optLogGraphId.has_value() ? " with id " + m_optLogGraphId.value() : "") + "..."
-            );
+            logging::log_debug([&] {
+                return
+                    "Moving elements to the interval for colour " + std::to_string(colour) +
+                    " at level " + std::to_string(k) + " in graph" +
+                    std::string(m_optLogGraphId.has_value() ? " with id " + m_optLogGraphId.value() : "") + "...";
+            });
 
             // TODO: Make sure there no colour subgraph overlaps when having recursive colours
             double gapEpsilon = (0.5 * W) / (Vk.size() - 1);
@@ -1024,25 +1036,27 @@ double LayoutDrawer::findInitialLayoutForColouredSubgraph(
                 if (graph.getVertexColour(uIndex) != colour) continue;
                 auto newDiff = std::abs(m_layoutPositions[vIndex].first - m_layoutPositions[uIndex].first);
                 if (colour == 3 && newDiff > maxDistanceAlongXAxisBetweenChildAndParent) {
-                    logging::log_trace_v(
-                        "Updating max diff along x axis for colour = " + std::to_string(colour) + ", level = " +
-                        std::to_string(k) + " (|" + std::to_string(vIndex) + ".x - " +
-                        std::to_string(uIndex) + ".x| = " + std::to_string(newDiff) + ", vColour = " +
-                        std::to_string(graph.getVertexColour(vIndex)) + ", uColour = " + 
-                        std::to_string(graph.getVertexColour(uIndex)) + "."
-                    );
+                    logging::log_trace_v([&] {
+                        return
+                            "Updating max diff along x axis for colour = " + std::to_string(colour) + ", level = " +
+                            std::to_string(k) + " (|" + std::to_string(vIndex) + ".x - " +
+                            std::to_string(uIndex) + ".x| = " + std::to_string(newDiff) + ", vColour = " +
+                            std::to_string(graph.getVertexColour(vIndex)) + ", uColour = " + 
+                            std::to_string(graph.getVertexColour(uIndex)) + ".";
+                    });
                     maxDistanceAlongXAxisBetweenChildAndParent = newDiff;
                 } 
             }
         }
 
-        logging::log_trace(
-            "Max distance along x axis between child and parent for colour " +
-            std::to_string(colour) + ", level " + std::to_string(k) + 
-            " for graph " +
-            (m_optLogGraphId.has_value() ? " with id = " + m_optLogGraphId.value() + " " : "") +
-            " is " + std::to_string(maxDistanceAlongXAxisBetweenChildAndParent) + "."
-        );
+        logging::log_trace([&] {
+            return
+                "Max distance along x axis between child and parent for colour " +
+                std::to_string(colour) + ", level " + std::to_string(k) + 
+                " for graph " +
+                (m_optLogGraphId.has_value() ? " with id = " + m_optLogGraphId.value() + " " : "") +
+                " is " + std::to_string(maxDistanceAlongXAxisBetweenChildAndParent) + ".";
+        });
 
         for (size_t i=0; i<nk; ++i) {
             uint32_t vIndex = Vk[i];
@@ -1100,10 +1114,11 @@ void LayoutDrawer::moveVerticeFromXOptBasedOnNoise(
     double xOptNoisy = xOpt + noise;
     double intervalBegin = std::min(xOpt, xOptNoisy);
     double intervalEnd = std::max(xOpt, xOptNoisy);
-    logging::log_trace_vv(
-        "Will move elements from interval (" + std::to_string(intervalBegin) + 
-        ", " + std::to_string(intervalEnd) + ")..."
-    );
+    logging::log_trace_vv([&] {
+        return
+            "Will move elements from interval (" + std::to_string(intervalBegin) + 
+            ", " + std::to_string(intervalEnd) + ")...";
+    });
 
     auto XOptToOptNoisy = xPositionsBucketified.getElementsBetween(intervalBegin, intervalEnd);
     double deltaCoeff = m_algorithmParams.randomDeltaNoiseCoeffCalculator();
@@ -1146,12 +1161,13 @@ void LayoutDrawer::moveAllVerticesInXRangeToNewXRange(
     >& xPositionsBucketified, 
     std::optional<std::reference_wrapper<std::vector<uint32_t>>> precomputedVerticesInXRangeIndices
 ) {
-    logging::log_trace_vv(
-        "Will move elements from interval (" + std::to_string(baseXRange.first) + 
-        ", " + std::to_string(baseXRange.second) + ") to a new interval with borders " +
-        (otherBorderInfSign == 1 ? std::string(std::to_string(newXRangeBorder) + ", inf)") : std::string("(-inf, " + std::to_string(newXRangeBorder))) + 
-        "."
-    );
+    logging::log_trace_vv([&] {
+        return
+            "Will move elements from interval (" + std::to_string(baseXRange.first) + 
+            ", " + std::to_string(baseXRange.second) + ") to a new interval with borders " +
+            (otherBorderInfSign == 1 ? std::string(std::to_string(newXRangeBorder) + ", inf)") : std::string("(-inf, " + std::to_string(newXRangeBorder))) + 
+            ".";
+    });
 
     std::vector<uint32_t> verticesInXRangeIndices;
     if (!precomputedVerticesInXRangeIndices.has_value()) {
@@ -1442,15 +1458,17 @@ void LayoutDrawer::drawUncolouredPartOfGraph(
         firstUncolouredLevelOrderStr += std::to_string(vIndex) + "(" + std::to_string(vIndexValue) + ")";
     }
 
-    logging::log_debug(
-        "First uncoloured level order: " + firstUncolouredLevelOrderStr + "."
-    );
+    logging::log_debug([&] {
+        return
+            "First uncoloured level order: " + firstUncolouredLevelOrderStr + ".";
+    });
 
-    logging::log_trace(
-        "Checking h for first uncoloured level in graph" +
-        std::string(m_optLogGraphId.has_value() ? " with id = " + m_optLogGraphId.value() : "") +
-        "..."
-    );
+    logging::log_trace([&] {
+        return
+            "Checking h for first uncoloured level in graph" +
+            std::string(m_optLogGraphId.has_value() ? " with id = " + m_optLogGraphId.value() : "") +
+            "...";
+    });
 
     double maxDistanceAlongXAxisBetweenChildAndParent = 0;
     for (size_t i=0; i<nkl; ++i) {
@@ -1462,11 +1480,12 @@ void LayoutDrawer::drawUncolouredPartOfGraph(
                 maxDistanceAlongXAxisBetweenChildAndParent, 
                 std::abs(m_layoutPositions[vIndex].first - m_layoutPositions[uIndex].first) 
             );
-            logging::log_trace(
-                "After comparing between " + std::to_string(vIndex) + " and " +
-                std::to_string(uIndex) + ", max distance along x axis bcap is " +
-                std::to_string(maxDistanceAlongXAxisBetweenChildAndParent) + "."
-            );
+            logging::log_trace([&] {
+                return
+                    "After comparing between " + std::to_string(vIndex) + " and " +
+                    std::to_string(uIndex) + ", max distance along x axis bcap is " +
+                    std::to_string(maxDistanceAlongXAxisBetweenChildAndParent) + ".";
+            });
         }
     }
 
@@ -1474,11 +1493,12 @@ void LayoutDrawer::drawUncolouredPartOfGraph(
         h, m_algorithmParams.minDistanceBetweenLevelsCoeff * maxDistanceAlongXAxisBetweenChildAndParent
     );
     std::cout << "h for first uncoloured in graph: " << h << "\n";
-    logging::log_trace(
-        "Checked h for first uncoloured level in graph" +
-        std::string(m_optLogGraphId.has_value() ? " with id = " + m_optLogGraphId.value() : "") +
-        ", h = " + std::to_string(h) + "."
-    );
+    logging::log_trace([&] {
+        return
+            "Checked h for first uncoloured level in graph" +
+            std::string(m_optLogGraphId.has_value() ? " with id = " + m_optLogGraphId.value() : "") +
+            ", h = " + std::to_string(h) + ".";
+    });
 
     for (size_t i=0; i<nkl; ++i) {
         uint32_t vIndex = Vkl[i];
