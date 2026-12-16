@@ -47,61 +47,45 @@ size_t findFirstNonEmptyLevel(ArrayOfArraysInterface<uint32_t>& levels) {
 auto& findMaxColourIndexInColourHierarchy = utils::findMaxColourIndexInColourHierarchy;
 auto& assignLevelsInGraph = graph_preprocessing::assignLevelsInGraph;
 
-std::vector<CartesianCoords> LayoutDrawer::findLayoutForGraph(
-    ColouredGraph& graph, ColourHierarchyNode& rootColourNode, double defaultEpsilon
-) {
-    logging::log_trace(
-        "Computing layout for graph"
-        + (m_optLogGraphId.has_value() ? (" with id = " + m_optLogGraphId.value()) : "")
-        + "..."
-    );
-    m_graph = &graph;
-    m_rootColourNode = &rootColourNode;
+void LayoutDrawer::constructPinkAndBlueIndices() {
+    logging::log_trace([this] {
+        return
+            "Performing pink and blue indices construction for graph"
+            + (m_optLogGraphId.has_value() ? (" with id = " + m_optLogGraphId.value()) : "")
+            + "...";
+    });
 
-    size_t n = graph.getVertexCount();
-    uint32_t maxColourIndex = findMaxColourIndexInColourHierarchy(rootColourNode);
-    m_pinkIndices = std::vector<uint32_t>(maxColourIndex+1);
-    m_blueIndices = std::vector<uint32_t>(maxColourIndex+1);
-    m_maxColour = maxColourIndex;
-    logging::log_trace(
-        "Performing pink and blue indices construction for graph"
-        + (m_optLogGraphId.has_value() ? (" with id = " + m_optLogGraphId.value()) : "")
-        + "..."
-    );
-    
+    constexpr logging::layout_service_severity_level pinkAndBlueIndicesStrLoggingLevel =
+        logging::layout_service_severity_level::debug;
+    const bool wantIndicesString =
+        logging::getConsoleLoggingLevel() <= pinkAndBlueIndicesStrLoggingLevel
+        || logging::getFileLoggingLevel() <= pinkAndBlueIndicesStrLoggingLevel;
+
     std::string pinkIndicesString{}, blueIndicesString{};
-    constexpr logging::layout_service_severity_level pinkAndBlueIndicesStrLoggingLevel = logging::layout_service_severity_level::debug;
     uint32_t pinkIndex{0}, blueIndex{0};
-    if (logging::getConsoleLoggingLevel() <= pinkAndBlueIndicesStrLoggingLevel
-        || logging::getFileLoggingLevel() <= pinkAndBlueIndicesStrLoggingLevel) {
-
+    if (wantIndicesString) {
         performPinkIndicesConstruction(pinkIndex, std::ref(pinkIndicesString));
         performBlueIndicesConstruction(blueIndex, std::ref(blueIndicesString));
     } else {
         performPinkIndicesConstruction(pinkIndex);
         performBlueIndicesConstruction(blueIndex);
     }
-    
-    logging::log_debug(
-        "Successfully performed pink and blue indices construction for graph"
-        + (m_optLogGraphId.has_value() ? (" with id = " + m_optLogGraphId.value()) : "")
-        + ", pinkIndices = " + pinkIndicesString
-        + ", blueIndices = " + blueIndicesString + "."
-    );
 
-    ArrayOfArrays<uint32_t> verticesPerLevel = graph_preprocessing::findVerticesPerLevels(graph);
-    m_maxYCoordForALevel = std::vector<double>(verticesPerLevel.getNumberOfNestedArrays(), 0.0);
-    m_cumYCoordDiffForLevels = std::vector<long double>(verticesPerLevel.getNumberOfNestedArrays(), 0.0);
-    m_termCountForLevels = std::vector<uint32_t>(verticesPerLevel.getNumberOfNestedArrays(), 0);
+    logging::log_debug([&] {
+        return
+            "Successfully performed pink and blue indices construction for graph"
+            + (m_optLogGraphId.has_value() ? (" with id = " + m_optLogGraphId.value()) : "")
+            + ", pinkIndices = " + pinkIndicesString
+            + ", blueIndices = " + blueIndicesString + ".";
+    });
+}
 
-    logging::log_trace(
-        "Performing cumulative interspring force array construction for graph"
-        + (m_optLogGraphId.has_value() ? (" with id = " + m_optLogGraphId.value()) : "")
-        + "..."
-    );
+
+void LayoutDrawer::prepareColourNodesArray() {
+    const auto& graph = *m_graph;
     emplaceColourNodesInArray();
-    maxColourIndex = m_colourNodesPtrs.size() - 1;
-    for (uint32_t c=0; c<=maxColourIndex; ++c) {
+    const uint32_t colourNodeCount = m_colourNodesPtrs.size();
+    for (uint32_t c = 0; c < colourNodeCount; ++c) {
         std::sort(
             m_colourNodesPtrs[c]->verticesOfColour.begin(), 
             m_colourNodesPtrs[c]->verticesOfColour.end(), 
@@ -110,23 +94,34 @@ std::vector<CartesianCoords> LayoutDrawer::findLayoutForGraph(
             }
         );
     }
-
     buildfirstVertexOfColourForLevelMarkers();
-    std::string colourNodesArrayStr = "[";
-    uint32_t colourNodesArrayN = m_colourNodesPtrs.size();
-    for (uint32_t i=0; i<colourNodesArrayN; ++i) {
-        colourNodesArrayStr += (colourNodesArrayStr.size() > 1 ? ", " : "");
-        colourNodesArrayStr += "<index=" + std::to_string(i) + ", ";
-        if (m_colourNodesPtrs[i] == nullptr) colourNodesArrayStr += "null";
-        else colourNodesArrayStr += std::to_string(m_colourNodesPtrs[i]->colour);
-        colourNodesArrayStr += ">";
-    }
-    colourNodesArrayStr += "]";
 
-    logging::log_debug(
-        "Finished emplacing colour nodes in array, this being the final result: " +
-        colourNodesArrayStr + "."
-    );
+    logging::log_debug([this, colourNodeCount] {
+        std::string colourNodesArrayStr = "[";
+        for (uint32_t i = 0; i < colourNodeCount; ++i) {
+            colourNodesArrayStr += (colourNodesArrayStr.size() > 1 ? ", " : "");
+            colourNodesArrayStr += "<index=" + std::to_string(i) + ", ";
+            if (m_colourNodesPtrs[i] == nullptr) colourNodesArrayStr += "null";
+            else colourNodesArrayStr += std::to_string(m_colourNodesPtrs[i]->colour);
+            colourNodesArrayStr += ">";
+        }
+        colourNodesArrayStr += "]";
+        return
+            "Finished emplacing colour nodes in array, this being the final result: " +
+            colourNodesArrayStr + ".";
+    });
+}
+
+
+void LayoutDrawer::buildCumulativeInterspringForces(
+    const ArrayOfArraysInterface<uint32_t>& verticesPerLevel
+) {
+    logging::log_trace([this] {
+        return
+            "Performing cumulative interspring force array construction for graph"
+            + (m_optLogGraphId.has_value() ? (" with id = " + m_optLogGraphId.value()) : "")
+            + "...";
+    });
 
     auto equalColourDepthColourFinder = [this](uint32_t uColour, uint32_t vColour) -> std::pair<uint32_t, uint32_t> {
         uint32_t uDepth = (this->m_colourNodesPtrs)[uColour]->depth;
@@ -154,47 +149,135 @@ std::vector<CartesianCoords> LayoutDrawer::findLayoutForGraph(
     );
     transferFInterspringUpwards(verticesPerLevel);
 
-    logging::log_debug(
-        "Performed cumulative interspring force array construction for graph"
-        + (m_optLogGraphId.has_value() ? (" with id = " + m_optLogGraphId.value()) : "")
-        + "."
-    );
+    logging::log_debug([this] {
+        return
+            "Performed cumulative interspring force array construction for graph"
+            + (m_optLogGraphId.has_value() ? (" with id = " + m_optLogGraphId.value()) : "")
+            + ".";
+    });
+}
 
-    m_epsilonsForVertices = SparseArray<double>(n, defaultEpsilon);
-    findEpsilonsForColourRoots();
 
-    // Layout positions vector initialization
-    n = graph.getVertexCount();
-    m_layoutPositions = std::vector<std::pair<double, double>>(n, {0, 0});
+void LayoutDrawer::initialiseLayoutPositions(size_t vertexCount) {
+    m_layoutPositions = std::vector<std::pair<double, double>>(vertexCount, {0, 0});
     m_layoutXPositionsWrapperPtr.reset(
         new OnePairFieldArrayWrapper<double, double, double, 1>(m_layoutPositions)
     );
-    m_lastFpIndices = std::vector<std::pair<int64_t, std::vector<uint32_t>>>(n, {-1, {}});
+    m_lastFpIndices = std::vector<std::pair<int64_t, std::vector<uint32_t>>>(vertexCount, {-1, {}});
+}
 
-    double leftBoxBoudForUncoloured = 0;
-    double rightBoxBoundForUncoloured = 0;
+
+double LayoutDrawer::drawFirstLevelColourSubgraphs(ColourHierarchyNode& rootColourNode) {
+    auto& graph = *m_graph;
     double offsetFromZero = 0;
     double previousRightXBorder = 0;
-    
-    // Drawing coloured subgraphs
+    double rightBoxBoundForUncoloured = 0;
+
     for (const auto& firstLevelColourNodePtr : rootColourNode.childrenPtrs) {
         if (firstLevelColourNodePtr->verticesOfColour.empty()) continue;
         ArrayOfArrays<uint32_t> verticesPerLevelForColour = graph_preprocessing::findVerticesPerLevels(
             firstLevelColourNodePtr->verticesOfColour, graph
         );
 
-
-        double WColour = 0.5 * m_epsilonsForVertices.dataAtOrDefault(colourRootOf(*firstLevelColourNodePtr));
-        offsetFromZero += std::max(previousRightXBorder - (offsetFromZero - WColour) + m_algorithmParams.firstLevelChildPadding, 0.0);
-        double fixedChildRightBoxBound = findLayoutForColouredSubgraph(
+        const double WColour =
+            0.5 * m_epsilonsForVertices.dataAtOrDefault(colourRootOf(*firstLevelColourNodePtr));
+        offsetFromZero += std::max(
+            previousRightXBorder - (offsetFromZero - WColour) + m_algorithmParams.firstLevelChildPadding,
+            0.0
+        );
+        const double fixedChildRightBoxBound = findLayoutForColouredSubgraph(
             verticesPerLevelForColour, {offsetFromZero, 0}, 
             {offsetFromZero - WColour, offsetFromZero + WColour}
         );
-        // previousRightXBorder = offsetFromZero + WColour + m_algorithmParams.firstLevelChildPadding;
         previousRightXBorder = fixedChildRightBoxBound + m_algorithmParams.firstLevelChildPadding;
         offsetFromZero += (2.0 * WColour) + m_algorithmParams.firstLevelChildPadding;
         rightBoxBoundForUncoloured = offsetFromZero;
     }
+
+    return rightBoxBoundForUncoloured;
+}
+
+
+double LayoutDrawer::findRightBoxBoundForUncoloured(
+    ArrayOfArraysInterface<uint32_t>& verticesPerLevel,
+    double leftBound, double rightBoundFromColours
+) const {
+    const size_t levelCount = verticesPerLevel.getNumberOfNestedArrays();
+    uint32_t maxWidthOfUncoloured = 0;
+    for (size_t level = 0; level < levelCount; ++level) {
+        maxWidthOfUncoloured = std::max(
+            maxWidthOfUncoloured, 
+            static_cast<uint32_t>(verticesPerLevel.getNestedArrayView(level).size())
+        );
+    }
+
+    return std::max(
+        std::max(
+            m_algorithmParams.minBoxWidthForUncoloured, 
+            rightBoundFromColours - leftBound
+        ), 
+        leftBound + m_algorithmParams.epsilonForColourRootCalculator(maxWidthOfUncoloured)
+    );
+}
+
+
+size_t LayoutDrawer::findLastLevelWithNoColoured(
+    ArrayOfArraysInterface<uint32_t>& verticesPerLevel
+) const {
+    const auto& graph = *m_graph;
+    const size_t levelCount = verticesPerLevel.getNumberOfNestedArrays();
+    size_t lastLevelWithNoColoured = 0;
+    for (size_t level = 0; level < levelCount; ++level) {
+        auto levelView = verticesPerLevel.getNestedArrayView(level);
+        bool levelHoldsAColour = false;
+        for (uint32_t vIndex : levelView) {
+            if (graph.getVertexColour(vIndex) != 0) {
+                levelHoldsAColour = true;
+                break;
+            }
+        }
+        if (levelHoldsAColour) break;
+        lastLevelWithNoColoured = level;
+    }
+    return lastLevelWithNoColoured;
+}
+
+
+std::vector<CartesianCoords> LayoutDrawer::findLayoutForGraph(
+    ColouredGraph& graph, ColourHierarchyNode& rootColourNode, double defaultEpsilon
+) {
+    logging::log_trace([this] {
+        return
+            "Computing layout for graph"
+            + (m_optLogGraphId.has_value() ? (" with id = " + m_optLogGraphId.value()) : "")
+            + "...";
+    });
+    m_graph = &graph;
+    m_rootColourNode = &rootColourNode;
+
+    const size_t vertexCount = graph.getVertexCount();
+    const uint32_t maxColourIndex = findMaxColourIndexInColourHierarchy(rootColourNode);
+    m_pinkIndices = std::vector<uint32_t>(maxColourIndex+1);
+    m_blueIndices = std::vector<uint32_t>(maxColourIndex+1);
+    m_maxColour = maxColourIndex;
+
+    constructPinkAndBlueIndices();
+
+    ArrayOfArrays<uint32_t> verticesPerLevel = graph_preprocessing::findVerticesPerLevels(graph);
+    const size_t levelCount = verticesPerLevel.getNumberOfNestedArrays();
+    m_maxYCoordForALevel = std::vector<double>(levelCount, 0.0);
+    m_cumYCoordDiffForLevels = std::vector<long double>(levelCount, 0.0);
+    m_termCountForLevels = std::vector<uint32_t>(levelCount, 0);
+
+    prepareColourNodesArray();
+    buildCumulativeInterspringForces(verticesPerLevel);
+
+    m_epsilonsForVertices = SparseArray<double>(vertexCount, defaultEpsilon);
+    findEpsilonsForColourRoots();
+    initialiseLayoutPositions(graph.getVertexCount());
+
+    const double leftBoxBoundForUncoloured = 0;
+    const double rightBoundFromColours = drawFirstLevelColourSubgraphs(rootColourNode);
     fixUpwardPointingEdgesInColourNodeChildren(rootColourNode);
 
     if (!rootColourNode.childrenPtrs.empty()) {
@@ -204,69 +287,42 @@ std::vector<CartesianCoords> LayoutDrawer::findLayoutForGraph(
         }
     }
 
-    // Drawing coloured subgraphs concluded
-
-    n = verticesPerLevel.getNumberOfNestedArrays();
-    uint32_t maxWidthOfUncoloured = 0;
-    for (uint32_t i=0; i<n; ++i) {
-        maxWidthOfUncoloured = std::max(
-            maxWidthOfUncoloured, 
-            static_cast<uint32_t>(verticesPerLevel.getNestedArrayView(i).size())
-        );
-    }
-
-    rightBoxBoundForUncoloured = std::max(
-        std::max(
-            m_algorithmParams.minBoxWidthForUncoloured, 
-            rightBoxBoundForUncoloured - leftBoxBoudForUncoloured
-        ), 
-        leftBoxBoudForUncoloured + m_algorithmParams.epsilonForColourRootCalculator(maxWidthOfUncoloured)
+    const double rightBoxBoundForUncoloured = findRightBoxBoundForUncoloured(
+        verticesPerLevel, leftBoxBoundForUncoloured, rightBoundFromColours
     );
+    const size_t lastLevelWithNoColoured = findLastLevelWithNoColoured(verticesPerLevel);
 
-    uint32_t lastLevelWithNoColoured = 0;
-    for (size_t i=0; i<n; ++i) {
-        auto levelViewI = verticesPerLevel.getNestedArrayView(i);
-        bool terminateLoop = false;
-        for (uint32_t vIndex : levelViewI) {
-            if (graph.getVertexColour(vIndex) != 0) {
-                terminateLoop = true;
-                break;
-            }
-        }
-        if (terminateLoop) break;
-        lastLevelWithNoColoured = i;
-    }
-
-    logging::log_trace(
-        "Computing layout for uncoloured part of the graph"
-        + (m_optLogGraphId.has_value() ? (" with id = " + m_optLogGraphId.value()) : "")
-        + "..."
-    );
-    if (lastLevelWithNoColoured == n-1) {
+    logging::log_trace([this] {
+        return
+            "Computing layout for uncoloured part of the graph"
+            + (m_optLogGraphId.has_value() ? (" with id = " + m_optLogGraphId.value()) : "")
+            + "...";
+    });
+    if (lastLevelWithNoColoured == levelCount-1) {
         findLayoutForColouredSubgraph(
-            verticesPerLevel, {0, 0}, {leftBoxBoudForUncoloured, rightBoxBoundForUncoloured}
+            verticesPerLevel, {0, 0}, {leftBoxBoundForUncoloured, rightBoxBoundForUncoloured}
         );
-
-        adjustYCoordinatesToUniformLevels(); // Adjust Y coordinates to ensure uniform levels, might be changed if we find something better
-
+        // Adjust Y coordinates to ensure uniform levels, might be changed if we find something better
+        adjustYCoordinatesToUniformLevels();
         return m_layoutPositions;
     }
 
     drawUncolouredPartOfGraph(
         verticesPerLevel, lastLevelWithNoColoured, 
-        {leftBoxBoudForUncoloured, rightBoxBoundForUncoloured}
+        {leftBoxBoundForUncoloured, rightBoxBoundForUncoloured}
     );
-    logging::log_info(
-        "Concluded computing layout for uncoloured part of the graph"
-        + (m_optLogGraphId.has_value() ? (" with id = " + m_optLogGraphId.value()) : "")
-        + "..."
-    );
+    logging::log_info([this] {
+        return
+            "Concluded computing layout for uncoloured part of the graph"
+            + (m_optLogGraphId.has_value() ? (" with id = " + m_optLogGraphId.value()) : "")
+            + "...";
+    });
 
-    bool nestedColoursExist = (m_maxColour - (rootColourNode.childrenPtrs.size()));
+    const bool nestedColoursExist = (m_maxColour - (rootColourNode.childrenPtrs.size()));
     if (nestedColoursExist) adjustAllYCoordinatesToSatisifyDownwardFlow();
 
-    adjustYCoordinatesToUniformLevels(); // Adjust Y coordinates to ensure uniform levels, might be changed if we find something better
-
+    // Adjust Y coordinates to ensure uniform levels, might be changed if we find something better
+    adjustYCoordinatesToUniformLevels();
     return m_layoutPositions;
 }
 

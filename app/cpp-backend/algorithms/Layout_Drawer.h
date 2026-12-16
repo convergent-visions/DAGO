@@ -254,6 +254,33 @@ private:
 
     void adjustAllYCoordinatesToSatisifyDownwardFlow();
 
+    /// @brief Numbers the colours for the interspring test, logging the result when asked.
+    void constructPinkAndBlueIndices();
+
+    /// @brief Indexes the colour nodes, orders each colour's vertices by level and marks levels.
+    void prepareColourNodesArray();
+
+    /// @brief Builds the per vertex interspring force and carries it up the levels.
+    void buildCumulativeInterspringForces(
+        const ArrayOfArraysInterface<uint32_t>& verticesPerLevel
+    );
+
+    /// @brief Sizes the position vector, its X view and the per vertex Fp record.
+    void initialiseLayoutPositions(size_t vertexCount);
+
+    /// @brief Lays out each first level colour side by side.
+    /// @return The right hand bound the colours ended up occupying.
+    double drawFirstLevelColourSubgraphs(ColourHierarchyNode& rootColourNode);
+
+    /// @brief Returns the box width to give the uncoloured part.
+    double findRightBoxBoundForUncoloured(
+        ArrayOfArraysInterface<uint32_t>& verticesPerLevel,
+        double leftBound, double rightBoundFromColours
+    ) const;
+
+    /// @brief Returns the last level before the first one holding a coloured vertex.
+    size_t findLastLevelWithNoColoured(ArrayOfArraysInterface<uint32_t>& verticesPerLevel) const;
+
     /// @brief Lays the subgraph of one colour out and records its largest Y coordinate.
     /// @details The result is stored in m_colourSubgraphsLargestYCoords, keyed by colour.
     void findInitialLayoutForColouredSubgraph(
