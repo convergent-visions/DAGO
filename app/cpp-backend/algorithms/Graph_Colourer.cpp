@@ -294,6 +294,72 @@ PartiallyDisabledGraph GraphColourer::createPartiallyDisabledGraphCutOffAtL(
 }
 
 
+std::pair<uint32_t, uint32_t> GraphColourer::seedStartingLevelColours(
+    NestedArrayView<uint32_t>& startingLevelVertices,
+    ColourAcquireFunctionT& colourAcquirerFunction,
+    std::vector<uint32_t>& vertexColours
+) {
+    const size_t startingLevelSize = startingLevelVertices.size();
+    uint32_t colour = colourAcquirerFunction(startingLevelSize);
+    const uint32_t minColour = colour;
+    for (size_t i = 0; i < startingLevelSize; ++i) {
+        vertexColours[startingLevelVertices[i]] = colour++;
+    }
+    return {minColour, colour - 1};
+}
+
+
+void GraphColourer::repairColoursOutsideRange(
+    GraphInterface& graph,
+    ArrayOfArraysInterface<uint32_t>& verticesPerLevel,
+    uint32_t startingLevel, uint32_t minColour, uint32_t maxColour,
+    std::vector<uint32_t>& vertexColours
+) {
+    const size_t levelCount = verticesPerLevel.getNumberOfNestedArrays();
+    for (uint32_t k = startingLevel; k < levelCount; ++k) {
+        NestedArrayView<uint32_t> verticesAtK = verticesPerLevel.getNestedArrayView(k);
+        const size_t levelSize = verticesAtK.size();
+        for (size_t i = 0; i < levelSize; ++i) {
+            const uint32_t uIndex = verticesAtK[i];
+            const uint32_t uColour = vertexColours[uIndex];
+            if (uColour >= minColour && uColour <= maxColour) continue;
+
+            // Left inside the loop on purpose: a map reused across vertices keeps the
+            // bucket count of its largest fill, which reorders iteration and so changes
+            // which colour wins a tie below.
+            std::unordered_map<uint32_t, uint32_t> adjacentColourCounts;
+            // Both passes read the forward neighbourhood; see the header warning.
+            for (const uint32_t vIndex : graph.N(uIndex)) {
+                const uint32_t vColour = vertexColours[vIndex];
+                // Never true; see the header warning.
+                if (vColour < minColour && vColour > maxColour) continue;
+                ++adjacentColourCounts[vColour];
+            }
+            for (const uint32_t wIndex : graph.N(uIndex)) {
+                const uint32_t wColour = vertexColours[wIndex];
+                // Never true; see the header warning.
+                if (wColour < minColour && wColour > maxColour) continue;
+                ++adjacentColourCounts[wColour];
+            }
+
+            int64_t bestColour{-1};
+            int64_t bestColourScore{-1};
+            for (const auto& [adjacentColour, adjacentCount] : adjacentColourCounts) {
+                if (static_cast<int64_t>(adjacentCount) <= bestColourScore) continue;
+                bestColour = adjacentColour;
+                bestColourScore = adjacentCount;
+            }
+
+            // TODO: Change it to become `minC` / `maxC` depending on interspring
+            // TODO: On second thoughts it probably doesn't matter.
+            vertexColours[uIndex] = (bestColour == -1)
+                ? minColour
+                : static_cast<uint32_t>(bestColour);
+        }
+    }
+}
+
+
 std::pair<uint32_t, uint32_t> GraphColourer::applyGreedyColouring(
     GraphInterface& graph, 
     const AlgorithmParams& algorithmParams, 
@@ -307,13 +373,9 @@ std::pair<uint32_t, uint32_t> GraphColourer::applyGreedyColouring(
     
     // TODO: Determine if we should allow a colour to have vertices lower than its child colours
     NestedArrayView<uint32_t> verticesAtKIndices = verticesPerLevel.getNestedArrayView(startingLevel);
-    size_t n = verticesAtKIndices.size();
-    uint32_t c = colourAcquirerFunction(n);
-    const uint32_t minC = c;
-    for (size_t i=0; i<n; ++i) {
-        vertexColours[verticesAtKIndices[i]] = c++;
-    }
-    const uint32_t maxC = c-1;
+    const auto [minC, maxC] = seedStartingLevelColours(
+        verticesAtKIndices, colourAcquirerFunction, vertexColours
+    );
 
     logging::log_debug(
         "Greedy colouring appliance initiated for graph"
@@ -323,8 +385,8 @@ std::pair<uint32_t, uint32_t> GraphColourer::applyGreedyColouring(
         + std::to_string(m_greedyColouringApplyCalls) + ")."
     );
 
-    n = graph.getVertexCount();
-    std::vector<ColouringStageMailbox> vertexMailboxes(n, ColouringStageMailbox{}); 
+    const size_t vertexCount = graph.getVertexCount();
+    std::vector<ColouringStageMailbox> vertexMailboxes(vertexCount, ColouringStageMailbox{}); 
     std::vector<uint32_t> Vkr;
     std::vector<uint32_t> Vnu;
     std::vector<uint32_t> Vmu;
@@ -333,13 +395,13 @@ std::pair<uint32_t, uint32_t> GraphColourer::applyGreedyColouring(
     std::string vertexOfferSummaryMapStr;
     // TODO: come up with a better way of merge set management than shared pointers.
     // Could implement Union/Find.
-    std::vector<std::shared_ptr<std::unordered_set<uint32_t>>> mergeSetsPointers(n, nullptr);
+    std::vector<std::shared_ptr<std::unordered_set<uint32_t>>> mergeSetsPointers(vertexCount, nullptr);
 
     const bool traceVvEnabled = logging::isLoggingEnabled(Severity::trace_vv);
     const bool traceEnabled = logging::isLoggingEnabled(Severity::trace);
 
-    n = verticesPerLevel.getNumberOfNestedArrays();
-    for (size_t k=startingLevel; k<n; ++k) {
+    const size_t levelCount = verticesPerLevel.getNumberOfNestedArrays();
+    for (size_t k=startingLevel; k<levelCount; ++k) {
         verticesAtKIndices = verticesPerLevel.getNestedArrayView(k); // could be optimized
         Vkr.clear();
         Vnu.clear();
@@ -392,11 +454,10 @@ std::pair<uint32_t, uint32_t> GraphColourer::applyGreedyColouring(
 
             uint32_t chosenColour = 0;
             uint64_t bestOfferCount = 0;
-            for (const auto& [c, cCount] : vertexOfferSummaryMap) {
-                if (cCount > bestOfferCount) {
-                    chosenColour = c;
-                    bestOfferCount = cCount;
-                }
+            for (const auto& [offeredColour, offerCount] : vertexOfferSummaryMap) {
+                if (offerCount <= bestOfferCount) continue;
+                chosenColour = offeredColour;
+                bestOfferCount = offerCount;
             }
 
             logging::log_trace_v([&] {
@@ -555,48 +616,11 @@ std::pair<uint32_t, uint32_t> GraphColourer::applyGreedyColouring(
     }
 
     // TODO: Potential debugging needed 
-    if (!optNativeColour.has_value()) return std::make_pair(minC, maxC);
-
-    for (uint32_t k=startingLevel; k<n; ++k) {
-        verticesAtKIndices = verticesPerLevel.getNestedArrayView(k);
-        uint32_t nk = verticesAtKIndices.size();
-        for (uint32_t i=0; i<nk; ++i) {
-            uint32_t uIndex = verticesAtKIndices[i];
-            uint32_t uColour = vertexColours[uIndex];
-            if (uColour >= minC && uColour <= maxC) continue;
-            auto Nu = graph.N(uIndex);
-            auto Nru = graph.N(uIndex);
-
-            std::unordered_map<uint32_t, uint32_t> uColourAdjacentColourMap;
-            for (uint32_t vIndex : Nu) {
-                uint32_t vColour = vertexColours[vIndex];
-                if (vColour < minC && vColour > maxC) continue;
-                ++uColourAdjacentColourMap[vColour];
-            }
-
-            for (uint32_t wIndex : Nru) {
-                uint32_t wColour = vertexColours[wIndex];
-                if (wColour < minC && wColour > maxC) continue;
-                ++uColourAdjacentColourMap[wColour];
-            }
-
-            int64_t bestColour{-1}, bestColourScore{-1};
-            for (const auto& [c, cScore] : uColourAdjacentColourMap) {
-                if (cScore > static_cast<int64_t>(bestColourScore)) {
-                    bestColour = c;
-                    bestColourScore = cScore;
-                }
-            }
-
-            vertexColours[uIndex] = bestColour;
-            if (bestColour == -1) {
-                // TODO: Change it to become `minC` / `maxC` depending on interspring
-                // TODO: On second thoughts it probably doesn't matter.
-                vertexColours[uIndex] = minC;
-            }
-        }
+    if (optNativeColour.has_value()) {
+        repairColoursOutsideRange(
+            graph, verticesPerLevel, startingLevel, minC, maxC, vertexColours
+        );
     }
-
     return std::make_pair(minC, maxC);
 }
 

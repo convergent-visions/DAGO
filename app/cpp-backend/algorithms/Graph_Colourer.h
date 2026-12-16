@@ -138,6 +138,34 @@ private:
         GraphInterface& graph, const ArrayOfArraysInterface<uint32_t>& verticesPerLevel, uint32_t cutOffLevel
     );
 
+    /// @brief Gives every vertex of the starting level a fresh colour of its own.
+    /// @return The first and the last colour handed out, inclusive.
+    static std::pair<uint32_t, uint32_t> seedStartingLevelColours(
+        NestedArrayView<uint32_t>& startingLevelVertices,
+        ColourAcquireFunctionT& colourAcquirerFunction,
+        std::vector<uint32_t>& vertexColours
+    );
+
+    /// @brief Pulls vertices whose colour fell outside the native range back into it.
+    /// @details Each such vertex takes the colour most common among its neighbours,
+    ///          falling back to the lowest colour of the range when it has none.
+    /// @warning Two defects are preserved here rather than repaired.
+    ///          First, the reverse neighbourhood is never read: both passes call N,
+    ///          so forward neighbours are counted twice and no parent is consulted.
+    ///          Second, the guard meant to ignore colours outside the range reads
+    ///          `colour < minC && colour > maxC`, which no colour satisfies, so every
+    ///          neighbouring colour is counted including those outside the range.
+    ///          Neither currently shows: a probe over the four test graphs found the
+    ///          body entered on no vertex at all, every colour already being inside
+    ///          the range. Repairing them changes nothing measurable today, but both
+    ///          would matter the moment a vertex does fall outside.
+    static void repairColoursOutsideRange(
+        GraphInterface& graph,
+        ArrayOfArraysInterface<uint32_t>& verticesPerLevel,
+        uint32_t startingLevel, uint32_t minColour, uint32_t maxColour,
+        std::vector<uint32_t>& vertexColours
+    );
+
     // Returs min colour and max colour respectively introduced in the call.
     // This one is not static only because we don't want to reinitialize merge sets every time.
     std::pair<uint32_t, uint32_t> applyGreedyColouring(
