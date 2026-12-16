@@ -13,8 +13,6 @@
 
 namespace data_structures {
 
-using size_t = std::size_t;
-
 /// @brief Indexes elements by bucket and reads their positions from a backing container.
 template <typename T, typename LocationContainer, typename LocationContainerIndex>
 class BucketifiedLineSegment {
@@ -37,7 +35,10 @@ class BucketifiedLineSegment {
 
 public:
 
-    /// @brief Creates an index with a positive bucket count over the given bounds.
+    /// @brief Creates an index over the given bounds.
+    /// @warning A bucket count of zero leaves the structure unusable rather than rejecting it.
+    ///          The caller builds such a segment for a level with no vertices and then never
+    ///          touches it.
     BucketifiedLineSegment(double low, double high, size_t bucketCount, LocationContainer locationContainer)
         : m_low{low},
           m_high{high},
@@ -46,19 +47,10 @@ public:
           m_buckets{bucketCount, std::unordered_set<T>{}},
           m_locationContainer{locationContainer} {}
 
-    /// @brief Registers an element in the bucket for the given position.
-    /// @details The backing position is written for pointer and reference-wrapper storage.
-    void emplaceNewElement(const T& element, double position) {
-        size_t bucketIndex = findBucketIndexForPosition(position);
-        m_buckets[bucketIndex].emplace(element);
-        updatePosition(element, position);
-    }
-
     /// @brief Updates an indexed element's bucket membership for the new position.
-    /// @details The backing position is written for pointer and reference-wrapper storage.
     void moveElementToNewPosition(const T& element, double newPosition) {
-        size_t currentBucketIndex = findCurrentBucketForElement(element);
-        size_t newBucketIndex = findBucketIndexForPosition(newPosition);
+        const size_t currentBucketIndex = findCurrentBucketForElement(element);
+        const size_t newBucketIndex = findBucketIndexForPosition(newPosition);
         if (currentBucketIndex != newBucketIndex) {
             m_buckets[currentBucketIndex].erase(element);
             m_buckets[newBucketIndex].emplace(element);
@@ -66,23 +58,12 @@ public:
         updatePosition(element, newPosition);
     }
 
-    /// @brief Moves an indexed element by a signed distance.
-    void moveElementByDistance(const T& element, double distance) {
-        moveElementToNewPosition(element, findCurrentPositionForElement(element) + distance);
-    }
-
-    /// @brief Erases an element from the bucket selected using its identifier as a position.
-    void removeElement(const T& element) {
-        size_t bucketIndex = findBucketIndexForPosition(element);
-        m_buckets[bucketIndex].erase(element);
-    }
-
     /// @brief Collects elements from the buckets covered by the query.
     /// @details The first bucket is filtered by the lower bound. The upper bound
     /// is checked only when the last bucket differs from the first.
     std::vector<T> getElementsBetween(double intervalBegin, double intervalEnd) const {
-        size_t firstBucketIndex = findBucketIndexForPosition(intervalBegin);
-        size_t lastBucketIndex = findBucketIndexForPosition(intervalEnd);
+        const size_t firstBucketIndex = findBucketIndexForPosition(intervalBegin);
+        const size_t lastBucketIndex = findBucketIndexForPosition(intervalEnd);
         std::vector<T> elementsInInterval;
 
         const auto& firstBucket = m_buckets[firstBucketIndex];
@@ -115,7 +96,11 @@ public:
 
 private:
 
-    /// @brief Maps a position to a bucket index using the current layout convention.
+    /// @brief Maps a position to a bucket index.
+    /// @warning The division does not subtract `m_low`, so for a segment that does not start at
+    ///          zero the buckets are not the even split the bounds suggest. Every lookup uses the
+    ///          same mapping, so the index stays consistent with itself; correcting it would move
+    ///          vertices between buckets and change the layout.
     size_t findBucketIndexForPosition(double position) const {
         if (position <= m_low) {
             return 0;
@@ -146,7 +131,12 @@ private:
         return findBucketIndexForPosition(findCurrentPositionForElement(element));
     }
 
-    /// @brief Writes the position when the storage or index type selects a write branch.
+    /// @brief Writes the position back into the backing container.
+    /// @warning The third branch tests `LocationContainerIndex` where the read path tests
+    ///          `LocationContainer`. For the one instantiation in use - an lvalue reference to the
+    ///          position wrapper, indexed by `size_t` - no branch is taken and nothing is written;
+    ///          the solver writes the position itself. Correcting the condition would add a second
+    ///          write and change the layout.
     void updatePosition(const T& element, double newPosition) {
         if constexpr (std::is_pointer_v<LocationContainer>) {
             (m_locationContainer->operator[]((LocationContainerIndex) element)) = newPosition;
