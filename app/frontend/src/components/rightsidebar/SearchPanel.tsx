@@ -1,29 +1,32 @@
 import React from "react";
 import SearchBar from "./search/SearchBar";
 import { FilterChip } from "./search/FilterChip";
-import { NodeInfoProps } from "../leftsidebar/NodeInfo";
+import type { GraphNode } from "../../graph/types";
 import ResultsList from "./ResultsList";
 
 interface RightSearchPanelProps {
-  results: NodeInfoProps[];
+  results: GraphNode[];
   onSearch: (field: string, query: string) => void;
-  onSelectNode: (node: NodeInfoProps) => void;
   error?: string | null;
   onOptionsChange?: (opts: { matchCase: boolean; matchWords: boolean }) => void;
   filters?: { id: string; field: string; query: string }[];
   onRemoveFilter?: (id: string) => void;
-  onHoverResultCard?: (node?: NodeInfoProps) => void;
 }
 
+/**
+ * The right sidebar's search tab: the search row, the active filters and the
+ * matching nodes.
+ *
+ * Holds no search state of its own. Filters accumulate in the caller, which
+ * is why they arrive as a list and are removed by id.
+ */
 export const SearchPanel: React.FC<RightSearchPanelProps> = ({
   results,
   onSearch,
-  onSelectNode,
   error,
   onOptionsChange,
   filters = [],
   onRemoveFilter,
-  onHoverResultCard,
 }) => {
   const handleSearch = React.useCallback(
     (field: string, query: string) => onSearch(field, query),
@@ -75,12 +78,7 @@ export const SearchPanel: React.FC<RightSearchPanelProps> = ({
 
       {/* RESULTS */}
       <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3">
-        <ResultsList
-          type="search"
-          items={results}
-          onSelectNode={onSelectNode}
-          onHoverResultCard={onHoverResultCard}
-        />
+        <ResultsList type="search" items={results} />
       </div>
     </div>
   );

@@ -2,6 +2,14 @@ import React from "react";
 import type { CommentItem } from "./useComments";
 import { updateGraphConfig } from "../graph/api/graphs";
 
+/**
+ * Mirrors favourites and comments to the server whenever they change.
+ *
+ * Writes are queued rather than issued in parallel, and that holds across
+ * graph switches: aborting a request does not stop the server from finishing
+ * it, so two overlapping writes could otherwise land in the wrong order and
+ * leave the stored state behind the UI. Failed writes retry.
+ */
 export function useGraphSync(params: {
   currentGraphHash: string | null;
   favorites: number[];

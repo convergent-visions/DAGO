@@ -1,6 +1,6 @@
 import React, { useMemo } from "react";
 import { RefreshCw, Search } from "lucide-react";
-import type { GroupInfo } from "./types";
+import type { GroupInfo } from "../../../graph/api/groups";
 import { formatDate } from "../../../graph/utils/date";
 
 

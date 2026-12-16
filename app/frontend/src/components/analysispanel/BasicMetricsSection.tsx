@@ -1,11 +1,19 @@
 import React from "react";
-import type { AnalysisResult, NodeRef } from "./types";
+import type { NodeRef } from "./types";
+import type { AnalysisResult } from "../../graph/types";
 import { fmtNum, fmtPct } from "./utils";
 import { Chip } from "./Chip";
 import { StatRow } from "./StatRow";
 import { DegreeCard } from "./DegreeCard";
 import { HubRow } from "./HubRow";
 
+/**
+ * The analysis panel's first section: graph size, density, the in- and
+ * out-degree distributions, and the highest-degree vertices.
+ *
+ * Takes `resolveName` rather than a name table because the hub rows need a
+ * label per vertex id and the panel does not own the graph's names.
+ */
 export const BasicMetricsSection: React.FC<{
   basic: NonNullable<AnalysisResult["basic"]>;
   isolated?: number;

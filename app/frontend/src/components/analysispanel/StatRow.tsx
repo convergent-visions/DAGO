@@ -1,5 +1,12 @@
 import React from "react";
 
+/**
+ * One labelled statistic, with an explanation that appears on hover or focus.
+ *
+ * The row is focusable and carries the explanation in its aria-label as well,
+ * so the meaning of a statistic is reachable by keyboard and screen reader and
+ * not only by pointing at it.
+ */
 export const StatRow: React.FC<{
   label: string;
   value: React.ReactNode;

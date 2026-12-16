@@ -1,13 +1,13 @@
 import React, { useContext, useRef, useState, ChangeEvent } from "react";
 import "./style.css";
-import { initialPointPositions, initialLinks } from "./demo-graph";
 
 import { AppContext } from "./context/AppContext";
 
-import { NodeInfoProps } from "./components/leftsidebar/NodeInfo";
+import type { AnalysisResult, GraphNode } from "./graph/types";
+import { isUserAbort } from "./utils/errors";
 import AnalysisPanel from "./components/analysispanel/AnalysisPanel";
 import LeftSidebar from "./components/leftsidebar/LeftSidebar";
-import ToolTip from "./components/ToolTip";
+import TooltipLayer from "./components/TooltipLayer";
 import FocusedNodesList from "./components/FocusedNodesList";
 import LoadingModal from "./components/modals/LoadingModal";
 import RightSidebar from "./components/rightsidebar/RightSidebar";
@@ -21,30 +21,28 @@ import WelcomeScreen from "./WelcomeScreen";
 import { useFavorites } from "./hooks/useFavorites";
 import { useComments } from "./hooks/useComments";
 
-import type { GraphColors } from "./graph/types";
-import {
-  DEFAULT_GRAPH_COLORS,
-  DEFAULT_MASKED_LINK_OPACITY,
-  DEFAULT_MASKED_POINT_OPACITY,
-  DEFAULT_POINT_SIZE,
-} from "./graph/config";
+import { DEFAULT_GRAPH_COLORS } from "./graph/config";
 
 import { useGraph } from "./hooks/useGraph";
 import { useSearch } from "./hooks/useSearch";
 import { useGraphSync } from "./hooks/useGraphSync";
 import { useGraphLoader } from "./hooks/useGraphLoader";
+import { useGraphData } from "./hooks/useGraphData";
 import type { LayoutType, LayoutOverrides } from "./graph/api/graphs";
 
 import AppToastModal from "./components/modals/AppToastModal";
 import { useAppToast } from "./hooks/useAppToast";
+import { clamp01 } from "./utils/math";
 
-type GraphConfig = {
-  pointSize: number;
-  colors: GraphColors;
-  maskedPointOpacity: number;
-  maskedLinkOpacity: number;
-};
-
+/**
+ * The application shell: owns the interaction and dialog state, wires the
+ * graph hooks to the sidebars, modals and canvas, and owns nothing about the
+ * graph's own data.
+ *
+ * The loaded graph lives in useGraphData, and rendering and interaction in
+ * useGraph. What stays here is what the user is currently doing: which node
+ * is selected, which panels and dialogs are open, and the view settings.
+ */
 export default function MainApp() {
   const appContext = useContext(AppContext);
   const currentGraphUUID = appContext!.currentGraphUUID;
@@ -59,23 +57,24 @@ export default function MainApp() {
   const graphRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Graph state
-  const [pointPositions, setPointPositions] = useState<Float32Array>(new Float32Array(initialPointPositions));
-  const [initialLayout, setInitialLayout] = useState<Float32Array>(new Float32Array(initialPointPositions));
-  const [links, setLinks] = useState<Float32Array>(new Float32Array(initialLinks));
+  // What the loaded graph is. Owned by useGraphData; destructured so the rest
+  // of this component reads the values directly, and handed to useGraphLoader
+  // whole so it writes through the same owner.
+  const graphData = useGraphData();
+  const {
+    pointPositions,
+    initialLayout,
+    links,
+    nodeNames,
+    currentGraphHash,
+    graphConfig,
+    setPointPositions,
+    setGraphConfig,
+  } = graphData;
 
-  const [selectedNode, setSelectedNode] = useState<NodeInfoProps | null>(null);
-  const [analysisResult, setAnalysisResult] = useState<any | null>(null);
+  const [selectedNode, setSelectedNode] = useState<GraphNode | null>(null);
+  const [analysisResult, setAnalysisResult] = useState<AnalysisResult | null>(null);
   const analysisRequestRef = useRef(0);
-
-  const [graphConfig, setGraphConfig] = useState<GraphConfig>({
-    pointSize: DEFAULT_POINT_SIZE,
-    colors: DEFAULT_GRAPH_COLORS,
-    maskedPointOpacity: DEFAULT_MASKED_POINT_OPACITY,
-    maskedLinkOpacity: DEFAULT_MASKED_LINK_OPACITY,
-  });
-
-  const [nodeNames, setNodeNames] = useState<string[] | null>(null);
 
   // layout/category selection flow
   const [showLayoutModal, setShowLayoutModal] = useState(false);
@@ -90,16 +89,67 @@ export default function MainApp() {
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [saveModalOpen, setSaveModalOpen] = useState(false);
 
-  // Graph “hash”
-  const [currentGraphHash, setCurrentGraphHash] = useState<string | null>(null);
-
   // stores
   const favorites = useFavorites();
   const comments = useComments();
 
   // Graph engine
-  const { resetGraphInteraction, fitView, selectNodeByIndex, tooltips, hoverTooltip, highlightSearchResults, highlightResultHover, startDragFromTooltip, addToFocusedNodes, removeFromFocusedNodes, clearFocusedNodes } =
-    useGraph(graphRef, pointPositions, links, setSelectedNode, graphConfig, nodeNames || undefined, focusMode, focusedNodeIndices, setFocusedNodeIndices, parentChildrenCacheRef, highlightPathToRoot);
+  const { resetGraphInteraction, fitView, selectNodeByIndex, tooltipStore, highlightSearchResults, highlightResultHover, startDragFromTooltip, addToFocusedNodes, removeFromFocusedNodes, clearFocusedNodes } =
+    useGraph({
+      graphRef,
+      pointPositions,
+      links,
+      setSelectedNode,
+      initialConfig: graphConfig,
+      names: nodeNames || undefined,
+      focusMode,
+      focusedNodeIndices,
+      setFocusedNodeIndices,
+      parentChildrenCacheRef,
+      highlightPathToRoot,
+    });
+
+  /**
+   * Clicking a pinned tooltip selects its node, or adds it to the focus set
+   * when focus mode is on and it is not in there yet.
+   */
+  const handleTooltipClick = React.useCallback(
+    (index: number) => {
+      if (focusMode !== "on" || focusedNodeIndices.has(index)) {
+        selectNodeByIndex(index, { zoom: false });
+        return;
+      }
+
+      void addToFocusedNodes(index);
+    },
+    [focusMode, focusedNodeIndices, selectNodeByIndex, addToFocusedNodes]
+  );
+
+  /**
+   * Handlers for the search, favorites and analysis lists.
+   *
+   * Memoized on purpose: ResultCard is wrapped in React.memo and receives
+   * these four levels down. As inline arrows they were new functions on every
+   * render, so the memo never matched and every card re-rendered whenever
+   * MainApp did, which is on every zoom and drag frame.
+   *
+   * Typed to the minimal shape a caller needs, so one pair covers both the
+   * GraphNode lists and the analysis panel's NodeRef.
+   */
+  const selectNodeFromList = React.useCallback(
+    (node: { index?: number }) => selectNodeByIndex(node.index),
+    [selectNodeByIndex]
+  );
+
+  const hoverNodeFromList = React.useCallback(
+    (node?: { index?: number }) => highlightResultHover(node?.index),
+    [highlightResultHover]
+  );
+
+  const selectFocusedNode = React.useCallback(
+    (index: number) => selectNodeByIndex(index, { zoom: true }),
+    [selectNodeByIndex]
+  );
 
   // Right sidebar state
   const [sidebarExpanded, setSidebarExpanded] = useState(false);
@@ -107,6 +157,7 @@ export default function MainApp() {
 
   // Search
   const search = useSearch(currentGraphUUID);
+  const { resetSearch } = search;
 
   // Highlight search results in graph
   React.useEffect(() => {
@@ -122,17 +173,26 @@ export default function MainApp() {
   });
 
   // Loader / saver
-  const loader = useGraphLoader({
-    setCurrentGraphUUID,
-    setCurrentGraphHash,
-    setPointPositions,
-    setInitialLayout,
-    setLinks,
-    setSelectedNode,
-    setNodeNames,
+  /**
+   * Clears everything tied to the previous graph after a new one loads.
+   *
+   * Memoized because useGraphLoader builds applyLoadedGraph from it: as an
+   * inline arrow it was the only value in that hook's params which changed
+   * identity on every render.
+   */
+  const handleGraphLoaded = React.useCallback(() => {
+    analysisRequestRef.current += 1;
+    resetGraphInteraction();
+    resetSearch();
+    setFocusMode("off");
+    setAnalysisResult(null);
+  }, [resetGraphInteraction, resetSearch]);
 
-    graphConfig,
-    setGraphConfig,
+  const loader = useGraphLoader({
+    graphData,
+
+    setCurrentGraphUUID,
+    setSelectedNode,
 
     favorites: favorites.favorites,
     comments: comments.comments,
@@ -146,23 +206,23 @@ export default function MainApp() {
     setPrevFromLoaded: graphSync.setPrevFromLoaded,
 
     currentGraphUUID,
-    currentGraphHash,
-    onGraphLoaded: () => {
-      analysisRequestRef.current += 1;
-      resetGraphInteraction();
-      search.resetSearch();
-      setFocusMode("off");
-      setAnalysisResult(null);
-    },
+    onGraphLoaded: handleGraphLoaded,
   });
 
   const toast = useAppToast();
 
+  // Pulled out as a local because useAppToast rebuilds its result object every
+  // render. Depending on that object would re-show the toast on every render
+  // while the error lasts, and memoizing it would not help: it has to change
+  // whenever a toast opens, which this effect is what causes. showError itself
+  // is a stable useCallback, so the effect fires only on a new error.
+  const { showError } = toast;
+
   React.useEffect(() => {
     if (graphSync.syncError) {
-      toast.showError("Annotations could not be saved. DAGO will retry automatically.");
+      showError("Annotations could not be saved. DAGO will retry automatically.");
     }
-  }, [graphSync.syncError]);
+  }, [graphSync.syncError, showError]);
 
 
   // --- handlers ---
@@ -186,16 +246,7 @@ export default function MainApp() {
       await loader.handleExport();
     } catch (e) {
       // user cancelled save dialog -> ignore
-      if (
-        (e instanceof DOMException && e.name === "AbortError") ||
-        (e instanceof Error && e.name === "AbortError") ||
-        (typeof e === "object" &&
-          e !== null &&
-          "message" in e &&
-          String((e as any).message).includes("The user aborted a request"))
-      ) {
-        return;
-      }
+      if (isUserAbort(e)) return;
 
       toast.showError(e instanceof Error ? e.message : "Export failed");
     }
@@ -205,16 +256,7 @@ export default function MainApp() {
     try {
       await loader.handleExportHtml();
     } catch (e) {
-      if (
-        (e instanceof DOMException && e.name === "AbortError") ||
-        (e instanceof Error && e.name === "AbortError") ||
-        (typeof e === "object" &&
-          e !== null &&
-          "message" in e &&
-          String((e as any).message).includes("The user aborted a request"))
-      ) {
-        return;
-      }
+      if (isUserAbort(e)) return;
 
       toast.showError(e instanceof Error ? e.message : "HTML export failed");
     }
@@ -403,8 +445,6 @@ export default function MainApp() {
     }
   };
 
-  const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
-
   const handleMaskedPointOpacityChange = (value: string) => {
     const parsed = Number(value);
     if (!Number.isFinite(parsed)) return;
@@ -431,39 +471,11 @@ export default function MainApp() {
           <WelcomeScreen onLoadClick={handleLoadClick} />
         )}
 
-        {tooltips.map((tt) => (
-          <ToolTip
-            key={tt.index}
-            visible
-            x={tt.x}
-            y={tt.y}
-            content={tt.content}
-            onPointerDown={(e) => startDragFromTooltip(tt.index, e)}
-            onClick={() => {
-              if (focusMode !== "on") {
-                selectNodeByIndex(tt.index, { zoom: false });
-                return;
-              }
-
-              if (focusedNodeIndices.has(tt.index)) {
-                selectNodeByIndex(tt.index, { zoom: false });
-                return;
-              }
-
-              void addToFocusedNodes(tt.index);
-            }}
-          />
-        ))}
-
-        {hoverTooltip && (
-          <ToolTip
-            key={`hover-${hoverTooltip.index}`}
-            visible={true}
-            x={hoverTooltip.x}
-            y={hoverTooltip.y}
-            content={<strong>{hoverTooltip.content}</strong>}
-          />
-        )}
+        <TooltipLayer
+          store={tooltipStore}
+          onTooltipPointerDown={startDragFromTooltip}
+          onTooltipClick={handleTooltipClick}
+        />
 
         {focusMode === "on" && (
           <div className="absolute left-1/2 top-4 z-50 -translate-x-1/2">
@@ -546,8 +558,8 @@ export default function MainApp() {
           result={analysisResult}
           onClose={() => setAnalysisResult(null)}
           nodeNames={nodeNames}
-          onSelectNode={(node) => selectNodeByIndex(node.index)}
-          onHoverResultCard={(node) => highlightResultHover(node?.index)}
+          onSelectNode={selectNodeFromList}
+          onHoverResultCard={hoverNodeFromList}
         />
       )}
 
@@ -557,7 +569,7 @@ export default function MainApp() {
           nodeNames={nodeNames}
           onRemoveNode={removeFromFocusedNodes}
           onClear={clearFocusedNodes}
-          onSelectNode={(index) => selectNodeByIndex(index, { zoom: true })}
+          onSelectNode={selectFocusedNode}
           onHoverNode={highlightResultHover}
         />
       )}
@@ -616,7 +628,7 @@ export default function MainApp() {
         <RightSidebar
           onSearch={search.handleSearch}
           results={search.results}
-          onSelectNode={(node) => selectNodeByIndex(node.index)}
+          onSelectNode={selectNodeFromList}
           error={search.error}
           expanded={sidebarExpanded}
           onExpandedChange={setSidebarExpanded}
@@ -625,7 +637,7 @@ export default function MainApp() {
           onOptionsChange={search.setSearchOptions}
           filters={search.filters}
           onRemoveFilter={search.handleRemoveFilter}
-          onHoverResultCard={(node) => highlightResultHover(node?.index)}
+          onHoverResultCard={hoverNodeFromList}
           nodeNames={nodeNames}
         />
       )}

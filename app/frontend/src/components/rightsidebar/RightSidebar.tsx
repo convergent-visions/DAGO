@@ -1,17 +1,17 @@
-import React, { useEffect, useRef, useState } from "react";
-import TabNavigation from "./TabNavigation";
-import { NodeInfoProps } from "../leftsidebar/NodeInfo";
+import React from "react";
+import TabNavigation, { type TabKey } from "./TabNavigation";
+import type { GraphNode } from "../../graph/types";
 import { useFavorites } from "../../hooks/useFavorites";
 import { SearchPanel } from "./SearchPanel";
 import { FavoritesPanel } from "./FavoritesPanel";
 import CommentsPanel from "./CommentsPanel";
-
-type TabKey = "search" | "favorites" | "comments";
+import { useResizableSidebar } from "../../hooks/useResizableSidebar";
+import { NodeListContext, type NodeListActions } from "./NodeListContext";
 
 interface RightSidebarProps {
-  results: NodeInfoProps[];
+  results: GraphNode[];
   onSearch: (field: string, query: string) => void;
-  onSelectNode: (node: NodeInfoProps) => void;
+  onSelectNode: (node: GraphNode) => void;
   expanded: boolean;
   onExpandedChange: (expanded: boolean) => void;
   activeTab: TabKey;
@@ -20,7 +20,7 @@ interface RightSidebarProps {
   onOptionsChange?: (opts: { matchCase: boolean; matchWords: boolean }) => void;
   filters?: { id: string; field: string; query: string }[];
   onRemoveFilter?: (id: string) => void;
-  onHoverResultCard?: (node?: NodeInfoProps) => void;
+  onHoverResultCard?: (node?: GraphNode) => void;
   nodeNames?: string[] | null;
 }
 
@@ -28,9 +28,6 @@ const COLLAPSED_W = 64;
 const MIN_W = 260;
 const DEFAULT_W = 320;
 const MAX_W = 360;
-
-const clamp = (v: number, min: number, max: number) =>
-  Math.min(max, Math.max(min, v));
 
 const RS_KEY = "rightSidebarWidth";
 
@@ -51,40 +48,15 @@ const RightSidebar: React.FC<RightSidebarProps> = ({
 }) => {
   const { favorites: favoriteIndices = [] } = useFavorites();
 
-  const [width, setWidth] = useState<number>(expanded ? DEFAULT_W : COLLAPSED_W);
-  const [isResizing, setIsResizing] = useState(false);
-
-  const lastExpandedWidthRef = useRef<number>(DEFAULT_W);
-  const startXRef = useRef(0);
-  const startWRef = useRef(0);
-
-  // load saved width
-  useEffect(() => {
-    const saved = localStorage.getItem(RS_KEY);
-    if (saved) {
-      const w = clamp(Number(saved), MIN_W, MAX_W);
-      lastExpandedWidthRef.current = w;
-      if (expanded) setWidth(w);
-    } else {
-      lastExpandedWidthRef.current = DEFAULT_W;
-      if (expanded) setWidth(DEFAULT_W);
-    }
-  }, []);
-
-  // when expanded changes, set width accordingly
-  useEffect(() => {
-    if (expanded) {
-      setWidth(clamp(lastExpandedWidthRef.current, MIN_W, MAX_W));
-    } else {
-      setWidth(COLLAPSED_W);
-    }
-  }, [expanded]);
-
-  // persist width
-  useEffect(() => {
-    if (!expanded) return;
-    localStorage.setItem(RS_KEY, String(width));
-  }, [width, expanded]);
+  const { width, isResizing, startResize } = useResizableSidebar({
+    expanded,
+    side: "right",
+    collapsedWidth: COLLAPSED_W,
+    minWidth: MIN_W,
+    maxWidth: MAX_W,
+    defaultWidth: DEFAULT_W,
+    storageKey: RS_KEY,
+  });
 
   const handleTabClick = React.useCallback(
     (tab: TabKey) => {
@@ -99,40 +71,6 @@ const RightSidebar: React.FC<RightSidebarProps> = ({
     [activeTab, expanded, onExpandedChange, onTabChange, onHoverResultCard]
   );
 
-  const onResizeStart = (clientX: number) => {
-    if (!expanded) return;
-    setIsResizing(true);
-    startXRef.current = clientX;
-    startWRef.current = width;
-    document.body.style.cursor = "col-resize";
-    document.body.style.userSelect = "none";
-  };
-
-  // mouse resize: Right sidebar -> dragging LEFT handle changes width inversely
-  useEffect(() => {
-    if (!isResizing) return;
-
-    const onMove = (e: MouseEvent) => {
-      const dx = e.clientX - startXRef.current;
-      const nextW = clamp(startWRef.current - dx, MIN_W, MAX_W);
-      setWidth(nextW);
-      lastExpandedWidthRef.current = nextW;
-    };
-
-    const onUp = () => {
-      setIsResizing(false);
-      document.body.style.cursor = "";
-      document.body.style.userSelect = "";
-    };
-
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
-    return () => {
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
-    };
-  }, [isResizing]);
-
   const tabPanelId = `right-panel-${activeTab}`;
   const labelledBy =
     activeTab === "search"
@@ -140,6 +78,11 @@ const RightSidebar: React.FC<RightSidebarProps> = ({
       : activeTab === "favorites"
       ? "tab-favorites"
       : "tab-comments";
+
+  const nodeListActions: NodeListActions = React.useMemo(
+    () => ({ onSelectNode, onHoverResultCard, nodeNames }),
+    [onSelectNode, onHoverResultCard, nodeNames]
+  );
 
   return (
     <div
@@ -159,7 +102,7 @@ const RightSidebar: React.FC<RightSidebarProps> = ({
       {expanded && (
         <div
           className="absolute top-0 left-0 h-full w-3 cursor-col-resize"
-          onMouseDown={(e) => onResizeStart(e.clientX)}
+          onMouseDown={(e) => startResize(e.clientX)}
           role="separator"
           aria-orientation="vertical"
           aria-label="Resize sidebar"
@@ -183,35 +126,24 @@ const RightSidebar: React.FC<RightSidebarProps> = ({
         } overflow-x-visible`}
         aria-hidden={!expanded}
       >
-        {activeTab === "search" && (
-          <SearchPanel
-            results={results}
-            onSearch={onSearch}
-            onSelectNode={onSelectNode}
-            error={error}
-            onOptionsChange={onOptionsChange}
-            filters={filters ?? []}
-            onRemoveFilter={onRemoveFilter}
-            onHoverResultCard={onHoverResultCard}
-          />
-        )}
+        <NodeListContext.Provider value={nodeListActions}>
+          {activeTab === "search" && (
+            <SearchPanel
+              results={results}
+              onSearch={onSearch}
+              error={error}
+              onOptionsChange={onOptionsChange}
+              filters={filters ?? []}
+              onRemoveFilter={onRemoveFilter}
+            />
+          )}
 
-        {activeTab === "favorites" && (
-          <FavoritesPanel
-            favorites={favoriteIndices}
-            onSelectNode={onSelectNode}
-            onHoverResultCard={onHoverResultCard}
-            nodeNames={nodeNames}
-          />
-        )}
+          {activeTab === "favorites" && (
+            <FavoritesPanel favorites={favoriteIndices} />
+          )}
 
-        {activeTab === "comments" && (
-          <CommentsPanel
-            onSelectNode={onSelectNode}
-            onHoverResultCard={onHoverResultCard}
-            nodeNames={nodeNames}
-          />
-        )}
+          {activeTab === "comments" && <CommentsPanel />}
+        </NodeListContext.Provider>
       </div>
     </div>
   );

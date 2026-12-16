@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { nanoid } from "nanoid";
-import { NodeInfoProps } from "../components/leftsidebar/NodeInfo";
+import type { GraphNode } from "../graph/types";
 
 export type CommentItem = {
   id: string;
@@ -22,12 +22,9 @@ export type NewCommentPayload = {
 type CommentsState = {
   // data
   comments: CommentItem[];
-  isLoading: boolean;
-  isSaving: boolean;
-  error: string | null;
 
   addComment: (
-    node: Pick<NodeInfoProps, "index" | "name">,
+    node: Pick<GraphNode, "index" | "name">,
     comment: NewCommentPayload
   ) => void;
   editComment: (id: string, text: string) => void;
@@ -42,9 +39,6 @@ type CommentsState = {
 
 export const useComments = create<CommentsState>((set, get) => ({
   comments: [],
-  isLoading: false,
-  isSaving: false,
-  error: null,
 
   addComment: (node, comment) => {
     const trimmedText = comment.text.trim();
@@ -63,11 +57,7 @@ export const useComments = create<CommentsState>((set, get) => ({
       createdAt: Date.now(),
     };
 
-    set((s) => ({
-      comments: [item, ...s.comments],
-      isSaving: false,
-      error: null,
-    }));
+    set((s) => ({ comments: [item, ...s.comments] }));
   },
 
   editComment: (id, text) => {
@@ -78,21 +68,15 @@ export const useComments = create<CommentsState>((set, get) => ({
       comments: s.comments.map((c) =>
         c.id === id ? { ...c, text: trimmed, updatedAt: Date.now() } : c
       ),
-      isSaving: false,
-      error: null,
     }));
   },
 
   removeComment: (id) => {
-    set((s) => ({
-      comments: s.comments.filter((c) => c.id !== id),
-      isSaving: false,
-      error: null,
-    }));
+    set((s) => ({ comments: s.comments.filter((c) => c.id !== id) }));
   },
 
   clearAll: () => {
-    set({ comments: [], isSaving: false, error: null });
+    set({ comments: [] });
   },
 
   setCommentsFromGraph: (items) => {
@@ -108,7 +92,7 @@ export const useComments = create<CommentsState>((set, get) => ({
         createdAt: typeof c.createdAt === "number" ? c.createdAt : Date.now(),
       }));
 
-    set({ comments: normalized, error: null });
+    set({ comments: normalized });
   },
 
   getCommentsForNode: (nodeIndex) =>

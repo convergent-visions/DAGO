@@ -1,10 +1,12 @@
 import { API_BASE, fetchJson } from "./base";
 
+/** A named, password-protected bucket that saved graphs can belong to. */
 export type GroupInfo = {
   group_name: string;
   created_at?: string;
 };
 
+/** One row in the saved-graph picker. `id` doubles as the graph's hash. */
 export type GraphListItem = {
   id: string;
   name?: string;
@@ -12,10 +14,15 @@ export type GraphListItem = {
   last_entry_update?: string;
 };
 
+/** Lists group names. Needs no password, unlike reading a group's contents. */
 export function getGroups() {
   return fetchJson<GroupInfo[]>(`${API_BASE}/groups`);
 }
 
+/**
+ * Deletes one saved graph. Takes the group credentials because deletion is
+ * authorised per group, not per graph.
+ */
 export function deleteGraphFromGroup(
   graphId: string,
   groupName: string,
@@ -31,6 +38,10 @@ export function deleteGraphFromGroup(
   );
 }
 
+/**
+ * Lists the graphs in a group. POST rather than GET because the password goes
+ * in the body instead of the URL.
+ */
 export function getGraphsInGroup(groupName: string, password: string) {
   return fetchJson<GraphListItem[]>(
     `${API_BASE}/groups/${encodeURIComponent(groupName)}/graphs`,

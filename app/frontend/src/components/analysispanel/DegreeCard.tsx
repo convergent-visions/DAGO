@@ -1,7 +1,8 @@
 import React from "react";
-import type { DegreeStats } from "./types";
+import type { DegreeStats } from "../../graph/types";
 import { fmtNum } from "./utils";
 
+/** The min, average, median and max of one degree distribution. */
 export const DegreeCard: React.FC<{
   title: string;
   stats?: DegreeStats;

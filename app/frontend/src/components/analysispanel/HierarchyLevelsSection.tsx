@@ -1,5 +1,11 @@
 import React from "react";
 
+/**
+ * How many vertices sit at each level of the layered layout, as a table.
+ *
+ * `levels` is expected in ascending level order: the header reads the last
+ * entry to show the deepest level present.
+ */
 export const HierarchyLevelsSection: React.FC<{
   levels: Array<[string, number]>;
   hasLevels: boolean;

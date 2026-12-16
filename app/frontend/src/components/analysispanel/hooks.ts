@@ -1,8 +1,23 @@
 import * as React from "react";
-import { clamp, type Pos } from "./utils";
+import { type Pos } from "./utils";
+import { clamp } from "../../utils/math";
 
 type Mode = "collapsed" | "expanded";
 
+/**
+ * Keeps the analysis panel pinned to the right edge while the user drags it
+ * up and down, and stops it from leaving the viewport.
+ *
+ * Horizontal position is fixed, so only Y is constrained. How far it may go
+ * depends on whether the panel is collapsed: expanded, the whole panel stays
+ * visible; collapsed, only `headerSafe` pixels of it have to remain, so a
+ * collapsed panel can sit lower than an open one. Dragging near either end
+ * snaps to it, within `snapThreshold`.
+ *
+ * `reclampAfterLayout` waits two animation frames on purpose. Collapsing or
+ * expanding animates the height, and clamping against the old height would
+ * leave the panel partly off screen.
+ */
 export function useDockedPanelPosition(opts: {
   collapsed: boolean;
   constraintsRef: React.RefObject<HTMLDivElement | null>;
@@ -84,13 +99,6 @@ export function useDockedPanelPosition(opts: {
     [clampToViewport, maybeSnapY, mode]
   );
 
-  // re-clamp on resize
-  React.useEffect(() => {
-    const onResize = () => {
-    };
-    void onResize;
-  }, []);
-
   const reclampAfterLayout = React.useCallback(
     (setPos: React.Dispatch<React.SetStateAction<Pos>>) => {
       requestAnimationFrame(() => {
@@ -103,7 +111,6 @@ export function useDockedPanelPosition(opts: {
   );
 
   return {
-    mode,
     clampNow,
     clampAndSnapNow,
     reclampAfterLayout,

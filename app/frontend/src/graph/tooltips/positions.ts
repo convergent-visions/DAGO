@@ -1,5 +1,6 @@
 import type { Graph } from "@cosmograph/cosmos";
 
+/** A tooltip placed in viewport coordinates, ready for a fixed-position div. */
 export type NodeTooltip = {
   index: number;
   x: number;
@@ -7,6 +8,14 @@ export type NodeTooltip = {
   content: string;
 };
 
+/**
+ * Projects each pinned node to viewport coordinates for its tooltip.
+ *
+ * Offsets by -30px on both axes so the tooltip sits above and left of the node
+ * rather than under the cursor. Indices outside the current position buffer are
+ * skipped, which matters because a tooltip can outlive the graph it belongs to
+ * by one render after a reload.
+ */
 export const computePinnedTooltips = (
   g: Graph,
   el: HTMLDivElement,
@@ -40,6 +49,13 @@ export const computePinnedTooltips = (
   return next;
 };
 
+/**
+ * Places the hover tooltip, offset +8px so it trails the cursor.
+ *
+ * Pass `pointPos` when Cosmos already handed over the node's space position in
+ * a hover callback; without it this reads the position buffer instead, which is
+ * what the drag handlers do. Returns null if the index is out of range.
+ */
 export const computeHoverTooltip = (
   g: Graph,
   el: HTMLDivElement,

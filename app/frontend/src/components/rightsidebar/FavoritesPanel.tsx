@@ -1,26 +1,31 @@
-import React from "react";
+import React, { useMemo } from "react";
 import ResultsList from "./ResultsList";
-import { NodeInfoProps } from "../leftsidebar/NodeInfo";
+import { useNodeList } from "./NodeListContext";
+import type { GraphNode } from "../../graph/types";
 
 interface FavoritesPanelProps {
   favorites: number[];
-  isLoading?: boolean;
-  onSelectNode: (node: NodeInfoProps) => void;
-  onHoverResultCard?: (node?: NodeInfoProps) => void;
-  nodeNames?: string[] | null;
 }
 
-export const FavoritesPanel: React.FC<FavoritesPanelProps> = ({
-  favorites,
-  isLoading,
-  onSelectNode,
-  onHoverResultCard,
-  nodeNames,
-}) => {
-  const favoriteNodes: NodeInfoProps[] = (favorites ?? []).map((index) => ({
-    index,
-    name: nodeNames && nodeNames[index] ? nodeNames[index] : `Node ${index}`,
-  }));
+/**
+ * The right sidebar's favourites tab.
+ *
+ * Takes favourites as indices and resolves the names itself, from the shared
+ * node list, so the store need only remember which nodes were starred.
+ */
+export const FavoritesPanel: React.FC<FavoritesPanelProps> = ({ favorites }) => {
+  const { nodeNames } = useNodeList();
+
+  // Memoized so the cards below keep the same node objects between renders;
+  // ResultCard is memoized and a fresh array of fresh objects defeated it.
+  const favoriteNodes: GraphNode[] = useMemo(
+    () =>
+      (favorites ?? []).map((index) => ({
+        index,
+        name: nodeNames && nodeNames[index] ? nodeNames[index] : `Node ${index}`,
+      })),
+    [favorites, nodeNames]
+  );
 
   return (
     <div className="flex h-full min-w-0 flex-col">
@@ -37,7 +42,7 @@ export const FavoritesPanel: React.FC<FavoritesPanelProps> = ({
           favorites: {favoriteNodes.length}
         </p>
 
-        {!isLoading && favoriteNodes.length === 0 && (
+        {favoriteNodes.length === 0 && (
           <div className="mt-2">
             <p className="text-sm text-gray-700 dark:text-gray-300">
               No favorites.
@@ -47,23 +52,12 @@ export const FavoritesPanel: React.FC<FavoritesPanelProps> = ({
             </p>
           </div>
         )}
-
-        {isLoading && (
-          <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">
-            Loading favorites…
-          </p>
-        )}
       </div>
 
       {/* CONTENT */}
       <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3">
-        {!isLoading && favoriteNodes.length > 0 && (
-          <ResultsList
-            type="favorites"
-            items={favoriteNodes}
-            onSelectNode={onSelectNode}
-            onHoverResultCard={onHoverResultCard}
-          />
+        {favoriteNodes.length > 0 && (
+          <ResultsList type="favorites" items={favoriteNodes} />
         )}
       </div>
     </div>

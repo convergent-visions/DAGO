@@ -1,7 +1,4 @@
-export type GroupInfo = {
-  group_name: string;
-  created_at?: string;
-};
+import type { GroupInfo } from "../../../graph/api/groups";
 
 export interface SaveGraphModalProps {
   open: boolean;

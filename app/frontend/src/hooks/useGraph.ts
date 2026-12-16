@@ -5,45 +5,70 @@ import {
   useContext,
   useEffect,
   useRef,
-  useState,
   useMemo,
 } from "react";
 import { Graph, GraphConfigInterface } from "@cosmograph/cosmos";
-import { NodeInfoProps } from "../components/leftsidebar/NodeInfo";
+import type { GraphNode } from "../graph/types";
 import { AppContext } from "../context/AppContext";
-import { DEFAULT_GRAPH_COLORS } from "../graph/config";
+import { useRenderConfig, type RenderConfigInput } from "./useRenderConfig";
 
 import { fetchNodeData } from "../graph/api/node";
 import { sleep } from "../graph/utils/time";
-import { buildParentsByNode, computeParentsChildren, computeShortestPathToRoot } from "../graph/utils/relationships";
+import { buildParentsByNode, computeParentsChildren } from "../graph/utils/relationships";
+import { useFocusMode } from "./useFocusMode";
 import {
   computePinnedTooltips,
   computeHoverTooltip,
-  type NodeTooltip,
 } from "../graph/tooltips/positions";
+import { createTooltipStore, type TooltipStore } from "../graph/tooltips/store";
+import { useTooltipDragBridge } from "./useTooltipDragBridge";
 import { applyGraphColors } from "../graph/render/applyColors";
-import type { GraphColors } from "../graph/types";
 
-type UseGraphInitialConfig = {
-  pointSize?: number;
-  colors?: GraphColors;
-  maskedPointOpacity?: number;
-  maskedLinkOpacity?: number;
+/** Re-exported shape of the render config, owned by useRenderConfig. */
+type UseGraphInitialConfig = RenderConfigInput;
+
+export type UseGraphOptions = {
+  /** The element Cosmos mounts its canvas into. */
+  graphRef: React.RefObject<HTMLDivElement | null>;
+  pointPositions: Float32Array;
+  links: Float32Array;
+  setSelectedNode: Dispatch<SetStateAction<GraphNode | null>>;
+
+  /** Point size, colours and masked opacities; the renderer follows changes. */
+  initialConfig?: UseGraphInitialConfig;
+  /** Node labels by index, for tooltips and search. */
+  names?: string[];
+
+  focusMode?: "off" | "on";
+  focusedNodeIndices?: Set<number>;
+  setFocusedNodeIndices?: Dispatch<SetStateAction<Set<number>>>;
+  /** Shared cache of each node's parents and children, owned by the caller. */
+  parentChildrenCacheRef?: React.MutableRefObject<
+    Map<number, { parents: number[]; children: number[] }>
+  >;
+  highlightPathToRoot?: boolean;
 };
 
-export function useGraph(
-  graphRef: React.RefObject<HTMLDivElement | null>,
-  pointPositions: Float32Array,
-  links: Float32Array,
-  setSelectedNode: Dispatch<SetStateAction<NodeInfoProps | null>>,
-  initialConfig?: UseGraphInitialConfig,
-  names?: string[],
-  focusMode?: "off" | "on",
-  focusedNodeIndices?: Set<number>,
-  setFocusedNodeIndices?: Dispatch<SetStateAction<Set<number>>>,
-  parentChildrenCacheRef?: React.MutableRefObject<Map<number, { parents: number[]; children: number[] }>>,
-  highlightPathToRoot?: boolean
-) {
+/**
+ * Drives the Cosmos renderer: selection, hover, search highlighting, focus mode
+ * and the tooltip-to-canvas drag hand-off.
+ *
+ * Holds no React state of its own. Everything lives in refs or the tooltip
+ * store, so interacting with the graph never re-renders the caller.
+ */
+export function useGraph({
+  graphRef,
+  pointPositions,
+  links,
+  setSelectedNode,
+  initialConfig,
+  names,
+  focusMode,
+  focusedNodeIndices,
+  setFocusedNodeIndices,
+  parentChildrenCacheRef,
+  highlightPathToRoot,
+}: UseGraphOptions) {
   /* -------------------------------------------------------------------------- */
   /* Core refs and state                                                        */
   /* -------------------------------------------------------------------------- */
@@ -57,31 +82,35 @@ export function useGraph(
 
   const namesCacheRef = useRef<Map<number, string>>(new Map());
 
-  const [tooltips, setTooltips] = useState<NodeTooltip[]>([]);
-  const [hoverTooltip, setHoverTooltip] = useState<NodeTooltip | null>(null);
+  // Tooltip positions live in a store, not in state: they change on every zoom
+  // frame and on pointer movement, and state here would re-render the caller.
+  const tooltipStoreRef = useRef<TooltipStore | null>(null);
+  if (!tooltipStoreRef.current) tooltipStoreRef.current = createTooltipStore();
+  const tooltipStore = tooltipStoreRef.current;
 
   const highlightTokenRef = useRef(0);
   const selectionRequestRef = useRef(0);
   const searchIndicesRef = useRef<Set<number>>(new Set());
   const hoveredCardIndexRef = useRef<number | null>(null);
-  const focusModeRef = useRef<"off" | "on">(focusMode ?? "off");
-  const focusedNodeIndicesRef = useRef<Set<number>>(focusedNodeIndices ?? new Set());
-
-  const focusPathNodeIndicesRef = useRef<Set<number>>(new Set());
-  const focusPathEdgeIndicesRef = useRef<Set<number>>(new Set());
 
   const parentsByNode = useMemo(() => buildParentsByNode(links), [links]);
+
+  // Focus mode and the path to root it derives, with their four refs private
+  // to the hook that owns them.
+  const { getFocusState, clearFocusPath } = useFocusMode({
+    focusMode,
+    focusedNodeIndices,
+    highlightPathToRoot,
+    parentsByNode,
+  });
 
   const appContext = useContext(AppContext);
   const currentGraphUUID = appContext?.currentGraphUUID;
   const currentGraphUUIDRef = useRef<string | null>(currentGraphUUID ?? null);
 
-  const colorsRef = useRef<GraphColors>(
-    initialConfig?.colors ?? DEFAULT_GRAPH_COLORS
-  );
-  const sizeRef = useRef<number>(initialConfig?.pointSize ?? 1);
-  const maskedPointOpacityRef = useRef<number>(initialConfig?.maskedPointOpacity ?? 0.2);
-  const maskedLinkOpacityRef = useRef<number>(initialConfig?.maskedLinkOpacity ?? 0.2);
+  // Palette, point size and the masked opacities, with their four refs private
+  // to the hook that owns them.
+  const { getRenderConfig } = useRenderConfig(initialConfig);
 
   const getName = useCallback(
     (idx: number) => namesCacheRef.current.get(idx) ?? `Node ${idx}`,
@@ -92,89 +121,12 @@ export function useGraph(
     return highlightedIndicesRef.current.includes(index);
   }, []);
 
-  /* -------------------------------------------------------------------------- */
-  /* Tooltip -> Cosmos native drag bridge state                                 */
-  /* -------------------------------------------------------------------------- */
-
-  const tooltipDragActiveRef = useRef(false);
-  const tooltipDragCanvasRef = useRef<HTMLCanvasElement | null>(null);
-
-  // Handshake: wait until Cosmos confirms hover over the target point
-  const bridgeTargetIndexRef = useRef<number | null>(null);
-  const bridgeHoverOkRef = useRef(false);
-  const bridgeDragStartedRef = useRef(false);
-
-  // Throttle tooltip DOM updates during native drag
-  const dragTooltipRafRef = useRef<number | null>(null);
+  /** Pending animation frame for the tooltip recompute, owned by the two functions below. */
+  const tooltipsRecomputeRafRef = useRef<number | null>(null);
 
   /* -------------------------------------------------------------------------- */
   /* Ref synchronization                                                        */
   /* -------------------------------------------------------------------------- */
-
-  useEffect(() => {
-    colorsRef.current = initialConfig?.colors ?? DEFAULT_GRAPH_COLORS;
-  }, [initialConfig?.colors]);
-
-  useEffect(() => {
-    sizeRef.current = initialConfig?.pointSize ?? 1;
-  }, [initialConfig?.pointSize]);
-
-  useEffect(() => {
-    maskedPointOpacityRef.current = initialConfig?.maskedPointOpacity ?? 0.2;
-  }, [initialConfig?.maskedPointOpacity]);
-
-  useEffect(() => {
-    maskedLinkOpacityRef.current = initialConfig?.maskedLinkOpacity ?? 0.2;
-  }, [initialConfig?.maskedLinkOpacity]);
-
-  useEffect(() => {
-    focusModeRef.current = focusMode ?? "off";
-  }, [focusMode]);
-
-  useEffect(() => {
-    focusedNodeIndicesRef.current = focusedNodeIndices ?? new Set();
-  }, [focusedNodeIndices]);
-
-  useEffect(() => {
-    const pathNodes = new Set<number>();
-    const pathEdges = new Set<number>();
-
-    if (
-      focusMode !== "on" ||
-      !highlightPathToRoot ||
-      !focusedNodeIndices
-    ) {
-      focusPathNodeIndicesRef.current = pathNodes;
-      focusPathEdgeIndicesRef.current = pathEdges;
-      return;
-    }
-
-    for (const focusedNodeIndex of focusedNodeIndices) {
-      const {
-        pathNodes: nodePath,
-        pathEdges: edgePath,
-      } = computeShortestPathToRoot(
-        focusedNodeIndex,
-        parentsByNode
-      );
-
-      for (const nodeIndex of nodePath) {
-        pathNodes.add(nodeIndex);
-      }
-
-      for (const edgeIndex of edgePath) {
-        pathEdges.add(edgeIndex);
-      }
-    }
-
-    focusPathNodeIndicesRef.current = pathNodes;
-    focusPathEdgeIndicesRef.current = pathEdges;
-  }, [
-    focusMode,
-    highlightPathToRoot,
-    focusedNodeIndices,
-    parentsByNode,
-  ]);
 
   useEffect(() => {
     currentGraphUUIDRef.current = currentGraphUUID ?? null;
@@ -194,72 +146,56 @@ export function useGraph(
   /* Helpers                                                                    */
   /* -------------------------------------------------------------------------- */
 
-  const findCanvasEl = useCallback((): HTMLCanvasElement | null => {
-    const a = graphRef.current?.querySelector("canvas") as HTMLCanvasElement | null;
-    if (a) return a;
-
-    const parent = graphRef.current?.parentElement;
-    const b = parent?.querySelector("canvas") as HTMLCanvasElement | null;
-    if (b) return b;
-
-    return document.querySelector("canvas");
-  }, [graphRef]);
-
-  const dispatchCanvasMouseEvent = useCallback(
-    (
-      canvas: HTMLCanvasElement,
-      type: "mousemove" | "mousedown" | "mouseup",
-      args: {
-        clientX: number;
-        clientY: number;
-        button?: number;
-        buttons?: number;
-      }
-    ) => {
-      const ev = new MouseEvent(type, {
-        bubbles: true,
-        cancelable: true,
-        view: window,
-        clientX: args.clientX,
-        clientY: args.clientY,
-        button: args.button ?? 0,
-        buttons: args.buttons ?? 0,
-      });
-
-      canvas.dispatchEvent(ev);
-    },
-    []
-  );
-
   const recomputeTooltipsPositions = useCallback(() => {
     const g = graphInstance.current;
     const el = graphRef.current;
 
     if (!g || !el) {
-      setTooltips([]);
+      tooltipStore.setPinned([]);
       return;
     }
 
-    // In focused mode, only show tooltips for focused nodes
+    // In focused mode, only show tooltips for focused nodes. Read once, not
+    // inside the filter: this runs on every zoom frame.
+    const { focusMode: tooltipFocusMode, focusedNodeIndices: tooltipFocused } =
+      getFocusState();
+
     let indicesToShow = highlightedIndicesRef.current;
-    if (focusModeRef.current === "on") {
-      indicesToShow = highlightedIndicesRef.current.filter((idx) =>
-        focusedNodeIndicesRef.current.has(idx)
-      );
+    if (tooltipFocusMode === "on") {
+      indicesToShow = indicesToShow.filter((idx) => tooltipFocused.has(idx));
     }
 
-    setTooltips(
+    tooltipStore.setPinned(
       computePinnedTooltips(g, el, indicesToShow, getName)
     );
-  }, [graphRef, getName]);
+  }, [getFocusState, graphRef, getName, tooltipStore]);
 
+  /**
+   * Coalesces recompute requests to one per animation frame. Pointer moves and
+   * zoom events both fire faster than frames.
+   */
   const requestTooltipsRecompute = useCallback(() => {
-    if (dragTooltipRafRef.current != null) return;
-    dragTooltipRafRef.current = window.requestAnimationFrame(() => {
-      dragTooltipRafRef.current = null;
+    if (tooltipsRecomputeRafRef.current != null) return;
+    tooltipsRecomputeRafRef.current = window.requestAnimationFrame(() => {
+      tooltipsRecomputeRafRef.current = null;
       recomputeTooltipsPositions();
     });
   }, [recomputeTooltipsPositions]);
+
+  /**
+   * Drops a frame that has been scheduled but not run, for teardown.
+   *
+   * This exists so that nothing outside the scheduler touches the handle. The
+   * drag bridge used to cancel the frame itself, which made the handle shared
+   * state between two features and was the one thing blocking the bridge from
+   * moving into its own hook.
+   */
+  const cancelTooltipsRecompute = useCallback(() => {
+    if (tooltipsRecomputeRafRef.current != null) {
+      cancelAnimationFrame(tooltipsRecomputeRafRef.current);
+      tooltipsRecomputeRafRef.current = null;
+    }
+  }, []);
 
   const updateHoverTooltipPosition = useCallback(
     (index: number, pointPos?: [number, number]) => {
@@ -270,9 +206,9 @@ export function useGraph(
       const tt = computeHoverTooltip(g, el, index, getName, pointPos);
       if (!tt) return;
 
-      setHoverTooltip(tt);
+      tooltipStore.setHover(tt);
     },
-    [graphRef, getName]
+    [graphRef, getName, tooltipStore]
   );
 
   /* -------------------------------------------------------------------------- */
@@ -303,26 +239,19 @@ export function useGraph(
       highlightedIndicesRef.current = applyGraphColors({
         g,
         links: linksRef.current,
-        colors: colorsRef.current,
-        size: sizeRef.current,
+        ...getRenderConfig(),
         selectedIndices,
         parents,
         children,
         searchSet: searchIndicesRef.current,
         hoveredCardIndex: hoveredCardIndexRef.current,
-        focusMode: focusModeRef.current,
-        focusedNodeIndices: focusedNodeIndicesRef.current,
-        maskedPointOpacity: maskedPointOpacityRef.current,
-        maskedLinkOpacity: maskedLinkOpacityRef.current,
-        focusPathNodeIndices: focusPathNodeIndicesRef.current,
-        focusPathEdgeIndices: focusPathEdgeIndicesRef.current,
-
+        ...getFocusState(),
       });
 
       const hoverIdx = hoverIndexRef.current;
       if (hoverIdx != null && highlightedIndicesRef.current.includes(hoverIdx)) {
         hoverIndexRef.current = null;
-        setHoverTooltip(null);
+        tooltipStore.setHover(null);
       }
 
       const zoomToSelected = opts?.zoomToSelected ?? false;
@@ -331,7 +260,7 @@ export function useGraph(
         const zoomDuration = 700;
         const zoomScale = 30;
 
-        setTooltips([]);
+        tooltipStore.setPinned([]);
 
         const token = ++highlightTokenRef.current;
 
@@ -347,7 +276,7 @@ export function useGraph(
         recomputeTooltipsPositions();
       }
     },
-    [recomputeTooltipsPositions]
+    [getFocusState, getRenderConfig, recomputeTooltipsPositions, tooltipStore]
   );
 
   // Trigger color re-application when focused nodes or focus mode changes
@@ -407,11 +336,11 @@ export function useGraph(
     setSelectedNode(null);
     selectedIndexRef.current = null;
     highlightedIndicesRef.current = [];
-    setTooltips([]);
+    tooltipStore.setPinned([]);
 
     const { parents, children } = computeParentsChildren([], linksRef.current);
     void applyColors([], parents, children, { zoomToSelected: false });
-  }, [applyColors, setSelectedNode]);
+  }, [applyColors, setSelectedNode, tooltipStore]);
 
   const selectNodeByIndex = useCallback(
     async (index?: number, options?: { zoom?: boolean }) => {
@@ -500,179 +429,16 @@ export function useGraph(
 /* Tooltip -> Cosmos native drag bridge (start on 2-3px move)                  */
 /* -------------------------------------------------------------------------- */
 
-  // How far the pointer must move before we start the drag (px)
-  const DRAG_START_THRESHOLD_PX = 3;
-  const DRAG_START_THRESHOLD_PX2 = DRAG_START_THRESHOLD_PX * DRAG_START_THRESHOLD_PX;
-
-  // For threshold and stable mouseup
-  const bridgeStartClientRef = useRef<[number, number] | null>(null);
-  const bridgeLastClientRef = useRef<[number, number] | null>(null);
-  const bridgeMovedRef = useRef(false);
-
-
-  // Node screen position at start (client coords)
-  const bridgeNodeClientRef = useRef<[number, number] | null>(null);
-
-  const clearBridgeState = useCallback(() => {
-    tooltipDragActiveRef.current = false;
-    tooltipDragCanvasRef.current = null;
-
-    bridgeTargetIndexRef.current = null;
-
-    bridgeStartClientRef.current = null;
-    bridgeLastClientRef.current = null;
-    bridgeMovedRef.current = false;
-
-    bridgeDragStartedRef.current = false;
-    bridgeNodeClientRef.current = null;
-  }, []);
-
-  const startDragFromTooltip = useCallback(
-    (index: number, e: React.PointerEvent) => {
-      const g = graphInstance.current;
-      const canvas = findCanvasEl();
-      if (!g || !canvas) return;
-
-      e.preventDefault();
-      e.stopPropagation();
-
-      // Ensure we keep receiving pointer events even if cursor leaves tooltip
-      (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
-
-      tooltipDragActiveRef.current = true;
-      tooltipDragCanvasRef.current = canvas;
-
-      bridgeTargetIndexRef.current = index;
-      bridgeDragStartedRef.current = false;
-      bridgeMovedRef.current = false;
-
-      bridgeStartClientRef.current = [e.clientX, e.clientY];
-      bridgeLastClientRef.current = [e.clientX, e.clientY];
-
-      // Precompute node client coords (where we will "press" to start native drag)
-      const positions = g.getPointPositions();
-      const i = index * 2;
-      if (i + 1 >= positions.length) {
-        clearBridgeState();
-        return;
-      }
-
-      const [nodeLocalX, nodeLocalY] = g.spaceToScreenPosition([
-        positions[i],
-        positions[i + 1],
-      ]);
-
-      const rect = canvas.getBoundingClientRect();
-      bridgeNodeClientRef.current = [rect.left + nodeLocalX, rect.top + nodeLocalY];
-
-      // Prime hover detection a bit (no waiting). This increases odds that the first
-      // "real" drag start will attach to the node instead of panning background.
-      const [nx, ny] = bridgeNodeClientRef.current;
-      dispatchCanvasMouseEvent(canvas, "mousemove", { clientX: nx, clientY: ny, buttons: 0 });
-      dispatchCanvasMouseEvent(canvas, "mousemove", { clientX: nx, clientY: ny, buttons: 0 });
-    },
-    [clearBridgeState, dispatchCanvasMouseEvent, findCanvasEl]
-  );
-
-  useEffect(() => {
-    const startNativeDragIfNeeded = (canvas: HTMLCanvasElement) => {
-      if (bridgeDragStartedRef.current) return;
-
-      const nodeClient = bridgeNodeClientRef.current;
-      if (!nodeClient) return;
-
-      const [nx, ny] = nodeClient;
-
-      // Stronger hover priming right before mousedown
-      // (Cosmos hover detection may run only every few frames)
-      for (let k = 0; k < 3; k++) {
-        dispatchCanvasMouseEvent(canvas, "mousemove", { clientX: nx, clientY: ny, buttons: 0 });
-      }
-
-      // Start native drag on the node position
-      dispatchCanvasMouseEvent(canvas, "mousedown", {
-        clientX: nx,
-        clientY: ny,
-        button: 0,
-        buttons: 1,
-      });
-
-      bridgeDragStartedRef.current = true;
-    };
-
-    const onMove = (ev: PointerEvent) => {
-      if (!tooltipDragActiveRef.current) return;
-      const canvas = tooltipDragCanvasRef.current;
-      if (!canvas) return;
-
-      bridgeLastClientRef.current = [ev.clientX, ev.clientY];
-
-      // If we have not started native drag yet, wait until user moves enough
-      if (!bridgeDragStartedRef.current) {
-        const start = bridgeStartClientRef.current;
-        if (!start) return;
-
-        const dx = ev.clientX - start[0];
-        const dy = ev.clientY - start[1];
-        if (dx * dx + dy * dy < DRAG_START_THRESHOLD_PX2) {
-          return; // still a click, not a drag
-        }
-
-        bridgeMovedRef.current = true;
-        startNativeDragIfNeeded(canvas);
-      }
-
-      // Forward move as "drag move" (buttons: 1)
-      dispatchCanvasMouseEvent(canvas, "mousemove", {
-        clientX: ev.clientX,
-        clientY: ev.clientY,
-        buttons: 1,
-      });
-
-      requestTooltipsRecompute();
-    };
-
-    const onUp = (ev: PointerEvent) => {
-      if (!tooltipDragActiveRef.current) return;
-      const canvas = tooltipDragCanvasRef.current;
-
-      // If drag never started (user just clicked), do not send mouseup.
-      // This avoids accidental pan / snap behaviors.
-      if (canvas && bridgeDragStartedRef.current) {
-        const release = bridgeLastClientRef.current ?? [ev.clientX, ev.clientY];
-        const [x, y] = release;
-
-        // Reset internal state first
-        dispatchCanvasMouseEvent(canvas, "mousemove", { clientX: x, clientY: y, buttons: 0 });
-
-        // End native drag
-        dispatchCanvasMouseEvent(canvas, "mouseup", {
-          clientX: x,
-          clientY: y,
-          button: 0,
-          buttons: 0,
-        });
-      }
-
-      clearBridgeState();
-      recomputeTooltipsPositions();
-    };
-
-    window.addEventListener("pointermove", onMove, { passive: true, capture: true });
-    window.addEventListener("pointerup", onUp, { passive: true, capture: true });
-    window.addEventListener("pointercancel", onUp, { passive: true, capture: true });
-
-    return () => {
-      window.removeEventListener("pointermove", onMove, { capture: true } as any);
-      window.removeEventListener("pointerup", onUp, { capture: true } as any);
-      window.removeEventListener("pointercancel", onUp, { capture: true } as any);
-
-      if (dragTooltipRafRef.current != null) {
-        cancelAnimationFrame(dragTooltipRafRef.current);
-        dragTooltipRafRef.current = null;
-      }
-    };
-  }, [clearBridgeState, dispatchCanvasMouseEvent, recomputeTooltipsPositions, requestTooltipsRecompute]);
+  // Dragging a node by its tooltip: seven refs and a hundred and forty lines
+  // of replayed mouse events, all private to their own hook now.
+  const { startDragFromTooltip, isDragActive, notifyCosmosDragStarted } =
+    useTooltipDragBridge({
+      graphRef,
+      graphInstance,
+      requestTooltipsRecompute,
+      cancelTooltipsRecompute,
+      recomputeTooltipsPositions,
+    });
   /* -------------------------------------------------------------------------- */
   /* Graph initialization                                                       */
   /* -------------------------------------------------------------------------- */
@@ -682,7 +448,7 @@ export function useGraph(
 
     const config: GraphConfigInterface = {
       spaceSize: 8192,
-      backgroundColor: colorsRef.current.background,
+      backgroundColor: getRenderConfig().colors.background,
       pointSize: initialConfig?.pointSize ?? 1,
       pointGreyoutOpacity: 0.1,
       linkWidth: 0.8,
@@ -703,8 +469,9 @@ export function useGraph(
           return;
         }
 
-        if (focusModeRef.current === "on") {
-          if (focusedNodeIndicesRef.current.has(index)) {
+        const clickFocus = getFocusState();
+        if (clickFocus.focusMode === "on") {
+          if (clickFocus.focusedNodeIndices.has(index)) {
             selectNodeByIndex(index, { zoom: false });
           } else {
             void addToFocusedNodes(index);
@@ -717,36 +484,32 @@ export function useGraph(
       },
 
       onPointMouseOver: (index, pointPos) => {
-        // Hover confirmation for tooltip-drag handshake
-        if (bridgeTargetIndexRef.current != null && index === bridgeTargetIndexRef.current) {
-          bridgeHoverOkRef.current = true;
-        }
-
         const g = graphInstance.current;
         const el = graphRef.current;
         if (!g || !el) return;
 
         // Ignore hover UI updates while tooltip drag is active
-        if (tooltipDragActiveRef.current) return;
+        if (isDragActive()) return;
 
         if (index == null || !pointPos) {
           hoverIndexRef.current = null;
-          setHoverTooltip(null);
+          tooltipStore.setHover(null);
           return;
         }
 
+        const hoverFocus = getFocusState();
         if (
-          focusModeRef.current === "on" &&
-          !focusedNodeIndicesRef.current.has(index)
+          hoverFocus.focusMode === "on" &&
+          !hoverFocus.focusedNodeIndices.has(index)
         ) {
           hoverIndexRef.current = null;
-          setHoverTooltip(null);
+          tooltipStore.setHover(null);
           return;
         }
 
         if (hasPinnedTooltip(index)) {
           hoverIndexRef.current = null;
-          setHoverTooltip(null);
+          tooltipStore.setHover(null);
           return;
         }
 
@@ -758,14 +521,14 @@ export function useGraph(
 
       onPointMouseOut: () => {
         hoverIndexRef.current = null;
-        setHoverTooltip(null);
+        tooltipStore.setHover(null);
       },
 
       onZoom: () => recomputeTooltipsPositions(),
       onZoomEnd: () => recomputeTooltipsPositions(),
 
       onDragStart: () => {
-        bridgeDragStartedRef.current = true;
+        notifyCosmosDragStarted();
       },
 
       onDrag: () => {
@@ -776,7 +539,7 @@ export function useGraph(
 
         if (hasPinnedTooltip(hoverIdx)) {
           hoverIndexRef.current = null;
-          setHoverTooltip(null);
+          tooltipStore.setHover(null);
           return;
         }
 
@@ -819,12 +582,12 @@ export function useGraph(
 
     g.setConfig({
       pointSize: initialConfig?.pointSize ?? 1,
-      backgroundColor: colorsRef.current.background,
+      backgroundColor: getRenderConfig().colors.background,
       enableZoom: true,
     });
 
     g.render();
-  }, [initialConfig?.pointSize, initialConfig?.colors?.background]);
+  }, [getRenderConfig, initialConfig?.pointSize, initialConfig?.colors?.background]);
 
   /* -------------------------------------------------------------------------- */
   /* Data updates                                                               */
@@ -886,7 +649,7 @@ export function useGraph(
         clearSelection();
       }
     },
-    [setFocusedNodeIndices, parentChildrenCacheRef]
+    [setFocusedNodeIndices, parentChildrenCacheRef, clearSelection]
   );
 
   const clearFocusedNodes = useCallback(() => {
@@ -904,17 +667,15 @@ export function useGraph(
     searchIndicesRef.current = new Set();
     hoveredCardIndexRef.current = null;
     hoverIndexRef.current = null;
-    focusPathNodeIndicesRef.current = new Set();
-    focusPathEdgeIndicesRef.current = new Set();
-    setHoverTooltip(null);
-  }, [clearSelection, clearFocusedNodes]);
+    clearFocusPath();
+    tooltipStore.setHover(null);
+  }, [clearFocusPath, clearSelection, clearFocusedNodes, tooltipStore]);
 
   return {
     resetGraphInteraction,
     fitView,
     selectNodeByIndex,
-    tooltips,
-    hoverTooltip,
+    tooltipStore,
     highlightSearchResults,
     highlightResultHover,
     startDragFromTooltip,

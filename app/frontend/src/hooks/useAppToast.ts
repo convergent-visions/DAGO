@@ -1,5 +1,15 @@
 import { useCallback, useState } from "react";
-import type { ToastKind, ToastState } from "../components/modals/AppToastModal";
+
+/** The two kinds of toast the app raises. */
+export type ToastKind = "error" | "info";
+
+/** The toast currently on screen, or a closed one. */
+export type ToastState = {
+  open: boolean;
+  kind: ToastKind;
+  title?: string;
+  message: string;
+};
 
 const initial: ToastState = {
   open: false,
@@ -7,6 +17,13 @@ const initial: ToastState = {
   message: "",
 };
 
+/**
+ * Owns the one message dialog the app shows at a time.
+ *
+ * A later message replaces whatever is on screen rather than queueing: these
+ * report the outcome of something the user just did, so the newest is the one
+ * worth reading.
+ */
 export function useAppToast() {
   const [toast, setToast] = useState<ToastState>(initial);
 

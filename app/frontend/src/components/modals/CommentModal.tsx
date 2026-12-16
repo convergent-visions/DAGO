@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
+import { MODAL_LAYER_CLASS } from "./Modal";
 
 interface CommentModalProps {
   open: boolean;
@@ -38,7 +39,7 @@ const CommentModal: React.FC<CommentModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-1000 flex items-center justify-center"
+      className={`fixed inset-0 ${MODAL_LAYER_CLASS.dialog} flex items-center justify-center`}
       aria-modal="true"
       role="dialog"
       aria-labelledby="comment-modal-title"

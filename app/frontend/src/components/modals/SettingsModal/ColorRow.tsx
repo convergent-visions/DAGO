@@ -1,6 +1,6 @@
 import React from "react";
 import type { Theme } from "./types";
-import { cx } from "./utils";
+import { cx } from "../../../utils/classNames";
 
 interface ColorRowProps {
   theme: Theme;

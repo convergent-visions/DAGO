@@ -9,6 +9,13 @@ function useLatestRef<T>(value: T) {
   return ref;
 }
 
+/**
+ * Tells the server the graph is still being looked at, so it is not evicted.
+ *
+ * Also reports when the tab is hidden, shown or closed, which is why the
+ * endpoint and graph id are read through refs: the callback is registered once
+ * and must still see the current values when a much later event fires.
+ */
 export function useStartKeepAlive(endpoint: string, intervalMs = 10_000) {
   const appContext = useContext(AppContext);
   const uuidRef = useLatestRef(appContext?.currentGraphUUID ?? null);

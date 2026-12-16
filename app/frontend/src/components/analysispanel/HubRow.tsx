@@ -1,6 +1,10 @@
 import React from "react";
 import type { NodeRef } from "./types";
 
+/**
+ * One entry in a degree-hub list: click selects the vertex in the graph,
+ * hovering previews it without changing the selection.
+ */
 export const HubRow: React.FC<{
   name: string;
   vertex: number;

@@ -5,9 +5,10 @@ import { DEFAULT_GRAPH_COLORS } from "../../../graph/config";
 import type { GraphColors } from "../../../graph/types";
 
 import type { SettingsModalProps, Theme } from "./types";
-import { cx } from "./utils";
+import { cx } from "../../../utils/classNames";
 import ColorRow from "./ColorRow";
 import { useEscapeKey } from "../../../hooks/useEscapeKey";
+import { MODAL_LAYER_CLASS } from "../Modal";
 import {
   readStoredTheme,
   systemPrefersDark,
@@ -16,6 +17,24 @@ import {
   persistTheme,
   getDefaultBackgroundForTheme,
 } from "./theme";
+
+/**
+ * The editable colour roles, in the order they appear in the dialog. Adding a
+ * role to GraphColors means adding one entry here, nothing else.
+ */
+const COLOR_FIELDS: ReadonlyArray<{
+  key: keyof GraphColors;
+  label: string;
+  description: string;
+}> = [
+  { key: "background", label: "Background", description: "Canvas / graph background color." },
+  { key: "default", label: "Default vertex", description: "Base color of all vertices." },
+  { key: "parent", label: "Parent vertices", description: "Parents of the selected vertex." },
+  { key: "child", label: "Child vertices", description: "Children of the selected vertex." },
+  { key: "selected", label: "Selected vertex", description: "Currently selected vertex." },
+  { key: "hover", label: "Hover vertex", description: "Vertex under the cursor." },
+  { key: "search", label: "Search highlight", description: "Highlight color for search results." },
+];
 
 const SettingsModal: React.FC<SettingsModalProps> = ({
   open,
@@ -34,13 +53,11 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
 
   useEscapeKey(open, onClose);
 
-  const [defaultColor, setDefaultColor] = useState(colors.default);
-  const [parentColor, setParentColor] = useState(colors.parent);
-  const [childColor, setChildColor] = useState(colors.child);
-  const [selectedColor, setSelectedColor] = useState(colors.selected);
-  const [hoverColor, setHoverColor] = useState(colors.hover);
-  const [searchColor, setSearchColor] = useState(colors.search);
-  const [backgroundColor, setBackgroundColor] = useState(colors.background);
+  // Edits stay local until Apply, so closing the dialog discards them.
+  const [draftColors, setDraftColors] = useState<GraphColors>(colors);
+
+  const setColor = (key: keyof GraphColors, value: string) =>
+    setDraftColors((prev) => ({ ...prev, [key]: value }));
 
   // Theme PREVIEW only
   const [pendingTheme, setPendingTheme] = useState<Theme>(() => {
@@ -61,13 +78,10 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
     setPendingTheme(active);
 
     setPointSizeInput(pointSize.toString());
-    setDefaultColor(colors.default);
-    setParentColor(colors.parent);
-    setChildColor(colors.child);
-    setSelectedColor(colors.selected);
-    setHoverColor(colors.hover);
-    setSearchColor(colors.search);
-    setBackgroundColor(colors.background ?? getDefaultBackgroundForTheme(active));
+    setDraftColors({
+      ...colors,
+      background: colors.background ?? getDefaultBackgroundForTheme(active),
+    });
 
     setError(null);
   }, [open, pointSize, colors]);
@@ -86,28 +100,17 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
     applyThemeToDom(pendingTheme);
     persistTheme(pendingTheme);
 
-    const newColors: GraphColors = {
-      default: defaultColor,
-      parent: parentColor,
-      child: childColor,
-      selected: selectedColor,
-      hover: hoverColor,
-      search: searchColor,
-      background: backgroundColor,
-    };
-
-    onApply(point, newColors);
+    onApply(point, draftColors);
     onClose();
   };
 
   const handleResetColors = () => {
-    setDefaultColor(DEFAULT_GRAPH_COLORS.default);
-    setParentColor(DEFAULT_GRAPH_COLORS.parent);
-    setChildColor(DEFAULT_GRAPH_COLORS.child);
-    setSelectedColor(DEFAULT_GRAPH_COLORS.selected);
-    setHoverColor(DEFAULT_GRAPH_COLORS.hover);
-    setSearchColor(DEFAULT_GRAPH_COLORS.search);
-    setBackgroundColor(getDefaultBackgroundForTheme(pendingTheme));
+    setDraftColors({
+      ...DEFAULT_GRAPH_COLORS,
+      // The palette default is whichever background the live theme implies,
+      // not the one captured when the module was first imported.
+      background: getDefaultBackgroundForTheme(pendingTheme),
+    });
   };
 
   const handleToggleTheme = () => {
@@ -117,14 +120,17 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
     const nextDefault = getDefaultBackgroundForTheme(next);
 
     setPendingTheme(next);
-    setBackgroundColor((prev) => (prev === currentDefault ? nextDefault : prev));
+    // Only follow the theme if the user has not picked a background of their own.
+    setDraftColors((prev) => ({
+      ...prev,
+      background: prev.background === currentDefault ? nextDefault : prev.background,
+    }));
   };
 
   // --- PREVIEW CLASSES (NO `dark:`) ---
   const isDark = pendingTheme === "dark";
 
-  const overlayCls =
-    "fixed inset-0 z-[1000] flex items-center justify-center backdrop-blur-sm bg-black/40";
+  const overlayCls = `fixed inset-0 ${MODAL_LAYER_CLASS.dialog} flex items-center justify-center backdrop-blur-sm bg-black/40`;
 
   const cardCls = cx(
     "relative w-[min(92vw,460px)] rounded-2xl border p-6 shadow-2xl",
@@ -327,55 +333,16 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
                   </button>
                 </div>
 
-                <ColorRow
-                  theme={pendingTheme}
-                  label="Background"
-                  description="Canvas / graph background color."
-                  value={backgroundColor}
-                  onChange={setBackgroundColor}
-                />
-                <ColorRow
-                  theme={pendingTheme}
-                  label="Default vertex"
-                  description="Base color of all vertices."
-                  value={defaultColor}
-                  onChange={setDefaultColor}
-                />
-                <ColorRow
-                  theme={pendingTheme}
-                  label="Parent vertices"
-                  description="Parents of the selected vertex."
-                  value={parentColor}
-                  onChange={setParentColor}
-                />
-                <ColorRow
-                  theme={pendingTheme}
-                  label="Child vertices"
-                  description="Children of the selected vertex."
-                  value={childColor}
-                  onChange={setChildColor}
-                />
-                <ColorRow
-                  theme={pendingTheme}
-                  label="Selected vertex"
-                  description="Currently selected vertex."
-                  value={selectedColor}
-                  onChange={setSelectedColor}
-                />
-                <ColorRow
-                  theme={pendingTheme}
-                  label="Hover vertex"
-                  description="Vertex under the cursor."
-                  value={hoverColor}
-                  onChange={setHoverColor}
-                />
-                <ColorRow
-                  theme={pendingTheme}
-                  label="Search highlight"
-                  description="Highlight color for search results."
-                  value={searchColor}
-                  onChange={setSearchColor}
-                />
+                {COLOR_FIELDS.map(({ key, label, description }) => (
+                  <ColorRow
+                    key={key}
+                    theme={pendingTheme}
+                    label={label}
+                    description={description}
+                    value={draftColors[key]}
+                    onChange={(value) => setColor(key, value)}
+                  />
+                ))}
               </div>
 
               {error && (

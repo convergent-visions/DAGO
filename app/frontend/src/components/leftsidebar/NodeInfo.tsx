@@ -5,28 +5,38 @@ import { useComments } from "../../hooks/useComments";
 import CommentModal from "../modals/CommentModal";
 import CopyChip from "./CopyChip";
 import FieldRow from "./FieldRow";
+import type { GraphNode } from "../../graph/types";
 
-export interface NodeInfoProps {
-  name: string;
-  index?: number;
+/**
+ * A node spread onto the panel, plus the panel's own display options.
+ *
+ * The node's vertex properties arrive as sibling props because the panel
+ * renders every one it does not recognise, which is why GraphNode stays open.
+ */
+export type NodeInfoProps = GraphNode & {
+  /** Start collapsed and show only `compactFieldsLimit` fields. */
+  compact?: boolean;
+  /** How many fields the collapsed view shows. */
+  compactFieldsLimit?: number;
   isFavorite?: boolean;
-
-  onToggleFavorite?: (node: NodeInfoProps) => void;
-  onAddComment?: (node: NodeInfoProps, data: { name: string; text: string }) => void;
-  [key: string]: any;
-}
+  onToggleFavorite?: (node: GraphNode) => void;
+  onAddComment?: (node: GraphNode, data: { name: string; text: string }) => void;
+};
 
 const clampText = (s: string, max: number) => {
   if (s.length <= max) return s;
   return s.slice(0, max).trimEnd() + "…";
 };
 
-const HIDDEN_KEYS = new Set(["index", "compact", "compactFieldsLimit"]);
+/** Fields that carry meaning elsewhere and must not show up as data rows. */
+const HIDDEN_KEYS = new Set(["index"]);
 
 const NodeInfo: React.FC<NodeInfoProps> = (props) => {
   const {
     name,
-    isFavorite: isFavoriteProp,
+    // Destructured only to keep it out of rawProps, so a node payload carrying
+    // isFavorite does not get rendered as a data row. The store decides.
+    isFavorite: _isFavoriteProp,
     onAddComment,
     onToggleFavorite,
     compact = false,
@@ -34,18 +44,17 @@ const NodeInfo: React.FC<NodeInfoProps> = (props) => {
     ...rawProps
   } = props;
 
-  const nodeIndex = rawProps.index as number | undefined;
+  const nodeIndex = rawProps.index;
 
   const [copied, setCopied] = useState(false);
   const [commentOpen, setCommentOpen] = useState(false);
   const [showAll, setShowAll] = useState(!compact);
   const copiedTimerRef = useRef<number | null>(null);
 
-  const { isFavorite: isFavHook, toggleFavorite, isLoading, isSaving } = useFavorites();
+  const { isFavorite: isFavHook, toggleFavorite } = useFavorites();
   const { addComment } = useComments();
 
-  const fav =
-    nodeIndex !== undefined ? isFavHook(nodeIndex) : isLoading ? !!isFavoriteProp : false;
+  const fav = nodeIndex !== undefined ? isFavHook(nodeIndex) : false;
 
   useEffect(() => {
     return () => {
@@ -83,7 +92,8 @@ const NodeInfo: React.FC<NodeInfoProps> = (props) => {
 
   const compactView = compact && !showAll;
 
-  const renderValue = (key: string, value: any) => {
+  /** Renders one vertex property, picking a layout from its runtime shape. */
+  const renderValue = (key: string, value: unknown) => {
     if (value == null) return null;
 
     if (typeof value === "string") {
@@ -256,7 +266,7 @@ const NodeInfo: React.FC<NodeInfoProps> = (props) => {
           <button
             type="button"
             onClick={handleToggleFav}
-            disabled={isSaving || nodeIndex === undefined}
+            disabled={nodeIndex === undefined}
             className={`
               shrink-0 ${compactView ? "p-1.5" : "p-2"} rounded-md transition
               focus:outline-none focus:ring-2
@@ -271,12 +281,11 @@ const NodeInfo: React.FC<NodeInfoProps> = (props) => {
                   ? "dark:text-yellow-400 dark:hover:bg-yellow-400/10"
                   : "dark:text-gray-300 dark:hover:bg-white/10 dark:hover:text-white"
               }
-              ${isSaving || nodeIndex === undefined ? "opacity-60 cursor-not-allowed" : ""}
+              ${nodeIndex === undefined ? "opacity-60 cursor-not-allowed" : ""}
             `}
             title={fav ? "Remove from favorites" : "Add to favorites"}
             aria-label={fav ? "Remove from favorites" : "Add to favorites"}
             aria-pressed={fav}
-            aria-busy={isSaving}
           >
             <Star
               size={compactView ? 16 : 18}

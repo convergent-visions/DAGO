@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useState } from "react";
 import {
   Upload,
   Focus,
@@ -11,8 +11,10 @@ import {
   Save,
   Crosshair
 } from "lucide-react";
-import NodeInfo, { NodeInfoProps } from "./NodeInfo";
+import NodeInfo from "./NodeInfo";
+import type { GraphNode } from "../../graph/types";
 import ExportMenuButton from "./ExportMenuButton";
+import { useResizableSidebar } from "../../hooks/useResizableSidebar";
 
 interface LeftSidebarProps {
   handleLoadClick: () => void;
@@ -25,7 +27,7 @@ interface LeftSidebarProps {
   handleChangeViewClick: () => void;
   handleOpenSettings: () => void;
   handleFocusModeToggle: () => void;
-  selectedNode?: NodeInfoProps | null;
+  selectedNode?: GraphNode | null;
 }
 
 interface Item {
@@ -38,11 +40,10 @@ interface Item {
 
 const COLLAPSED_W = 64;
 const MIN_W = 240;
+/** Below this the labels switch to their short form. */
 const FULL_W = 320;
 const MAX_W = 400;
-
-const clamp = (v: number, min: number, max: number) =>
-  Math.min(max, Math.max(min, v));
+const DEFAULT_W = 360;
 
 const LS_KEY = "leftSidebarWidth";
 
@@ -60,25 +61,16 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({
   selectedNode,
 }) => {
   const [expanded, setExpanded] = useState(false);
-  const [width, setWidth] = useState<number>(COLLAPSED_W);
-  const [isResizing, setIsResizing] = useState(false);
 
-  const lastExpandedWidthRef = useRef<number>(360);
-  const startXRef = useRef(0);
-  const startWRef = useRef(0);
-
-  useEffect(() => {
-    const saved = localStorage.getItem(LS_KEY);
-    if (saved) {
-      const w = clamp(Number(saved), MIN_W, MAX_W);
-      lastExpandedWidthRef.current = w;
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!expanded) return;
-    localStorage.setItem(LS_KEY, String(width));
-  }, [width, expanded]);
+  const { width, isResizing, startResize } = useResizableSidebar({
+    expanded,
+    side: "left",
+    collapsedWidth: COLLAPSED_W,
+    minWidth: MIN_W,
+    maxWidth: MAX_W,
+    defaultWidth: DEFAULT_W,
+    storageKey: LS_KEY,
+  });
 
   const isCollapsed = width <= COLLAPSED_W + 8;
   const isCompact = expanded && width < FULL_W;
@@ -111,52 +103,7 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({
     { label: "Settings", shortLabel: "Settings", icon: <Settings size={18} />, onClick: handleOpenSettings },
   ];
 
-  const toggleExpanded = () => {
-    setExpanded((prev) => {
-      const next = !prev;
-      if (next) {
-        setWidth(clamp(lastExpandedWidthRef.current, MIN_W, MAX_W));
-      } else {
-        lastExpandedWidthRef.current = width;
-        setWidth(COLLAPSED_W);
-      }
-      return next;
-    });
-  };
-
-  const onResizeStart = (clientX: number) => {
-    if (!expanded) return;
-    setIsResizing(true);
-    startXRef.current = clientX;
-    startWRef.current = width;
-    document.body.style.cursor = "col-resize";
-    document.body.style.userSelect = "none";
-  };
-
-  // mouse
-  useEffect(() => {
-    if (!isResizing) return;
-
-    const onMove = (e: MouseEvent) => {
-      const dx = e.clientX - startXRef.current;
-      const nextW = clamp(startWRef.current + dx, MIN_W, MAX_W);
-      setWidth(nextW);
-      lastExpandedWidthRef.current = nextW;
-    };
-
-    const onUp = () => {
-      setIsResizing(false);
-      document.body.style.cursor = "";
-      document.body.style.userSelect = "";
-    };
-
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
-    return () => {
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
-    };
-  }, [isResizing]);
+  const toggleExpanded = () => setExpanded((prev) => !prev);
 
   return (
     <aside
@@ -270,7 +217,7 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({
       {expanded && (
         <div
           className="absolute top-0 right-0 h-full w-3 cursor-col-resize"
-          onMouseDown={(e) => onResizeStart(e.clientX)}
+          onMouseDown={(e) => startResize(e.clientX)}
           role="separator"
           aria-orientation="vertical"
           aria-label="Resize sidebar"

@@ -1,21 +1,14 @@
 import React from "react";
-import { NodeInfoProps } from "../leftsidebar/NodeInfo";
+import type { GraphNode } from "../../graph/types";
 import ResultCard from "./ResultCard";
 import EmptyState from "./EmptyState";
 
 interface ResultsListProps {
   type: "search" | "favorites";
-  items: NodeInfoProps[];
-  onSelectNode: (node: NodeInfoProps) => void;
-  onHoverResultCard?: (node?: NodeInfoProps) => void;
+  items: GraphNode[];
 }
 
-const ResultsList: React.FC<ResultsListProps> = ({
-  type,
-  items,
-  onSelectNode,
-  onHoverResultCard,
-}) => {
+const ResultsList: React.FC<ResultsListProps> = ({ type, items }) => {
   if (items.length === 0) {
     return <EmptyState type={type} />;
   }
@@ -23,12 +16,7 @@ const ResultsList: React.FC<ResultsListProps> = ({
   return (
     <ul className="space-y-2">
       {items.map((node) => (
-        <ResultCard
-          key={`${type}-${node.id}-${node.index ?? 0}`}
-          node={node}
-          onSelect={onSelectNode}
-          onHoverResultCard={onHoverResultCard}
-        />
+        <ResultCard key={`${type}-${node.index ?? 0}`} node={node} />
       ))}
     </ul>
   );

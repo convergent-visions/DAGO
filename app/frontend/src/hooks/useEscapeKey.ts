@@ -16,8 +16,13 @@ function handleDocumentKeyDown(event: KeyboardEvent): void {
   topmost();
 }
 
-// Closes something on Escape. Pass the open state as `active`. onEscape may
-// change between renders without re-registering the listener.
+/**
+ * Closes something on Escape. Pass the open state as `active`.
+ *
+ * `onEscape` may change between renders without re-registering the listener,
+ * and only the handler registered last fires, so a dialog opened over another
+ * one closes just itself.
+ */
 export function useEscapeKey(active: boolean, onEscape: EscapeHandler): void {
   const onEscapeRef = useRef(onEscape);
   onEscapeRef.current = onEscape;
