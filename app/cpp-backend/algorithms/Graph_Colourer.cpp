@@ -76,7 +76,6 @@ std::pair<ColouredGraph, std::unique_ptr<GraphColourer::ColourHierarchyNode>> Gr
         + (m_optLogGraphId.has_value() ? ("with id = " + m_optLogGraphId.value() + " ") : " ") 
         + "is " + std::to_string(startingLevel) + "."
     );
-    // std::cout << "Starting level: " << startingLevel << "\n";
     PartiallyDisabledGraph graphCutOffAtL = createPartiallyDisabledGraphCutOffAtL(
         const_cast<GraphInterface&>(*m_graph), *(m_verticesPerLevel), startingLevel
     );
@@ -150,7 +149,6 @@ std::pair<ColouredGraph, std::unique_ptr<GraphColourer::ColourHierarchyNode>> Gr
 
         std::unique_ptr<ArrayOfArraysInterface<uint32_t>> verticesPerLevel = std::move(m_verticesPerLevel);
         std::unique_ptr<ArrayOfArraysInterface<Edge>> disputableEdgesPerLevel = std::move(m_disputableEdgesPerLevel);
-        // m_graph = &colouredGraph;
 
         std::vector<size_t> verticesPerLevelArrSizes;
         std::vector<size_t> disputableEdgesPerLevelArrSizes;
@@ -191,15 +189,6 @@ std::pair<ColouredGraph, std::unique_ptr<GraphColourer::ColourHierarchyNode>> Gr
             );
             ++c;
 
-            // Nested function calls will disable some of these vertices, so we need to manually reenable them
-            // if (i == numberOfColoursM1) continue;
-            // for (size_t i=0; i<n; ++i) {
-            //     auto arrayAtI = verticesPerLevel->getNestedArrayView(i);
-            //     size_t m = arrayAtI.size();
-            //     for (size_t j=0; j<m; ++j) {
-            //         colouredGraph.enableVertex(arrayAtI[j]);
-            //     }
-            // }
         }
 
         // Fixing `m_verticesPerLevel` and `m_disputableEdgesPerLevel`
@@ -544,7 +533,7 @@ std::pair<uint32_t, uint32_t> GraphColourer::applyGreedyColouring(
                     bestColour = c;
                 }
                 // rollback colours
-                for (const auto [xIndex, xColour] : baseColouring) {
+                for (const auto& [xIndex, xColour] : baseColouring) {
                     vertexColours[xIndex] = xColour;
                 }
             }
@@ -621,7 +610,6 @@ void GraphColourer::buildColourHierarchyRecursivelyRootedAtColour(
     std::vector<uint32_t>& vertexColours, 
     uint32_t leftRecursionLevels,
     ColourAcquireFunctionT&& colourAcquireFunction
-    // uint32_t colourOffset
 ) {
 
     uint32_t rootColour = colourHierarchyRoot.colour;
@@ -670,17 +658,6 @@ void GraphColourer::buildColourHierarchyRecursivelyRootedAtColour(
     }
     uint32_t minC, maxC;
     
-    // Enable only that part of the graph is of `rootColour`
-    // static_cast<ColouredGraph&>(graph).disableAllVertices();
-    // size_t n, m;
-    // n = verticesPerLevel.getNumberOfNestedArrays();
-    // for (size_t i=0; i<n; ++i) {
-    //     auto arrayAtI = verticesPerLevel.getNestedArrayView(i);
-    //     m = arrayAtI.size();
-    //     for (size_t j=0; j<m; ++j) {
-    //         static_cast<ColouredGraph&>(graph).enableVertex(arrayAtI[j]);
-    //     }
-    // }
 
     std::tie(minC, maxC) = applyGreedyColouring(
         graph, algorithmParams, verticesPerLevel, 
@@ -732,9 +709,6 @@ void GraphColourer::buildColourHierarchyRecursivelyRootedAtColour(
         };
     }
 
-    // std::unique_ptr<ArrayOfArraysInterface<uint32_t>> verticesPerLevel = std::move(m_verticesPerLevel);
-    // std::unique_ptr<ArrayOfArraysInterface<Edge>> disputableEdgesPerLevel = std::move(m_disputableEdgesPerLevel);
-    // const auto& graph = *m_graph;
 
     if (--leftRecursionLevels == 0) return;
     c = minC;
@@ -761,15 +735,6 @@ void GraphColourer::buildColourHierarchyRecursivelyRootedAtColour(
         );
         ++c;
 
-        // Nested function calls will disable some of these vertices, so we need to manually reenable them
-        // if (i == numberOfNewColoursM1) continue;
-        // for (size_t i=0; i<n; ++i) {
-        //     auto arrayAtI = verticesPerLevel.getNestedArrayView(i);
-        //     uint32_t m = arrayAtI.size();
-        //     for (size_t j=0; j<m; ++j) {
-        //         static_cast<ColouredGraph&>(graph).enableVertex(arrayAtI[j]);
-        //     }
-        // }
     }
 }
 
@@ -809,7 +774,6 @@ void GraphColourer::fillColourHierarchyNodesVector(
     std::vector<ColourHierarchyNode*>& colourHierarchyNodes
 ) {
 
-    // std::cout << colourNode.colour << "\n";
     colourHierarchyNodes[colourNode.colour] = &colourNode;
     for (auto& childColourNodePtr : colourNode.childrenPtrs) {
         fillColourHierarchyNodesVector(*childColourNodePtr, colourHierarchyNodes);
