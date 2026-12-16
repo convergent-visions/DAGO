@@ -21,24 +21,12 @@ public:
     using AdjList = std::vector<VertexAdjSet>;
 
     /// @brief Builds the adjacency lists from a list of edges.
-    Graph(uint32_t vertexCount, const ArgEdgeList& edgeList, bool isDirected = true);
-    /// @brief Builds the adjacency lists from outgoing neighbours.
-    Graph(uint32_t vertexCount, const ArgAdjList& adjList, bool isDirected = true);
+    Graph(uint32_t vertexCount, const ArgEdgeList& edgeList);
 
     const Graph& getUnderlyingGraphImpl() const override {return *this;}
     Graph& getUnderlyingGraphImpl() override {return *this;}
 
     size_t getVertexCount() const override {return m_V.size();}
-    size_t getEdgeCount() const override {
-        size_t edgeCount = 0;
-        for (const auto& neighbours : m_E) {
-            edgeCount += neighbours.size();
-        }
-        return edgeCount;
-    }
-
-    bool isDirected() const override {return m_isDirected;}
-
     const Vertex& getVertex(uint32_t vIndex) const override {return m_V[vIndex];}
     Vertex& getVertex(uint32_t vIndex) override {return m_V[vIndex];}
     const std::vector<uint32_t>& getRootList() const override {return m_rootList;}
@@ -66,7 +54,6 @@ protected:
     std::vector<Vertex> m_V;
     AdjList m_E;
     AdjList m_ER; ///< Incoming adjacency.
-    bool m_isDirected;
     mutable std::vector<uint32_t> m_rootList;
 
 }; 

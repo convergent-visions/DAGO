@@ -327,7 +327,7 @@ void GrpcLayoutService::processLayoutRequest(
         + std::to_string(numberOfEdges) + " edges."
     );
 
-    Graph graph(numberOfVertices, edges, true);
+    Graph graph(numberOfVertices, edges);
 
     logging::log_trace(
         "Assigning levels in graph with id = " + graphId + "..."

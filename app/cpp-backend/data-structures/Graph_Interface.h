@@ -11,8 +11,6 @@ namespace data_structures {
 
 using size_t = std::size_t;
 using ArgEdgeList = std::vector<std::pair<uint32_t, uint32_t>>;
-// TODO: create a more optimized data structure for AdjList
-using ArgAdjList = std::vector<std::unordered_set<uint32_t>>; 
 
 // forward declarion of non-abstract graph class
 class Graph;
@@ -125,9 +123,6 @@ public:
 
     // Vertex count takes into consideration both enabled and disabled vertices.
     virtual size_t getVertexCount() const = 0;
-    // Complexity = O(n)
-    virtual size_t getEdgeCount() const = 0;
-    virtual bool isDirected() const = 0;
 
     /// @brief Returns the outgoing neighbours of the given vertex.
     virtual const Neighbourhood N(uint32_t vIndex) const;

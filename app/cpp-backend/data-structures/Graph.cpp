@@ -4,64 +4,19 @@
 
 namespace data_structures {
 
-Graph::Graph(uint32_t vertexCount, const ArgEdgeList& edgeList, bool isDirected) :
-    GraphInterface{}, m_isDirected{isDirected} {
-
+Graph::Graph(uint32_t vertexCount, const ArgEdgeList& edgeList) : GraphInterface{} {
     m_V.reserve(vertexCount);
-    for (size_t i=0; i<vertexCount; ++i) {
-        m_V.emplace_back(i);
+    for (uint32_t uIndex = 0; uIndex < vertexCount; ++uIndex) {
+        m_V.emplace_back(uIndex);
     }
 
     m_E = AdjList(vertexCount, VertexAdjSet{});
     m_ER = AdjList(vertexCount, VertexAdjSet{});
-    if (m_isDirected) {
-        for (const auto [u, v] : edgeList) {
-            m_E[u].emplace(v);
-            m_ER[v].emplace(u);
-        }
-    } else {
-        for (const auto [u, v] : edgeList) {
-            if (u > v) continue; 
-            m_E[u].emplace(v);
-            m_E[v].emplace(u);
-            m_ER[v].emplace(u);
-            m_ER[u].emplace(v);
-        }
-    } 
-    if (!m_isDirected) return;
-    createRootsList();
-}
-
-
-Graph::Graph(uint32_t vertexCount, const ArgAdjList& adjList, bool isDirected) :
-    GraphInterface{}, m_isDirected{isDirected} {
-
-    m_V.reserve(vertexCount);
-    for (size_t i=0; i<vertexCount; ++i) {
-        m_V.emplace_back(i);
+    for (const auto& [uIndex, vIndex] : edgeList) {
+        m_E[uIndex].emplace(vIndex);
+        m_ER[vIndex].emplace(uIndex);
     }
 
-    m_E = AdjList(vertexCount, VertexAdjSet{});
-    m_ER = AdjList(vertexCount, VertexAdjSet{});
-    if (m_isDirected) {
-        for (size_t u=0; u<adjList.size(); ++u) {
-            for (const auto v : adjList[u]) {
-                m_E[u].emplace(v);
-                m_ER[v].emplace(u);
-            }
-        }
-    } else {
-        for (size_t u=0; u<adjList.size(); ++u) {
-            for (const auto v : adjList[u]) {
-                if (u > v) continue;
-                m_E[u].emplace(v);
-                m_E[v].emplace(u);
-                m_ER[v].emplace(u);
-                m_ER[u].emplace(v);
-            }
-        }
-    }
-    if (!m_isDirected) return;
     createRootsList();
 }
 
