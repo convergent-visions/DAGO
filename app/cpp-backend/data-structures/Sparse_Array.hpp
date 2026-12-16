@@ -1,16 +1,17 @@
 #ifndef DATA_STRUCTURES__SPARSE_ARRAY_H
 #define DATA_STRUCTURES__SPARSE_ARRAY_H
 
-#include <vector>
-#include <unordered_map>
-#include <tuple>
-#include <optional>
-#include <variant>
+#include <cstddef>
+#include <functional>
 #include <memory>
+#include <optional>
 #include <stdexcept>
+#include <unordered_map>
+#include <utility>
+#include <variant>
+#include <vector>
 
 #include "../utils/Counting_Allocator.h"
-#include "../logging/boost_logging.hpp"
 
 namespace data_structures {
 
@@ -25,6 +26,11 @@ using MemCountingMap = std::unordered_map<size_t, T, std::hash<size_t>, std::equ
 // TODO: decide if should use `shared_ptr` to read memory and get a more precise read or use
 // `mem_allocated` = `bucket_count` * `sizeof(void*)` + `size()` * (`sizeof(size_t)` + `sizeof(T)` + 2*`sizeof(void*)`)
 // and get rougher read but in a more optimal way
+
+/// @brief An array of `n` slots that starts out as a map and turns into a vector once the map
+///        costs more memory than the vector would.
+/// @details Reading a slot that holds nothing writes the default value into it, so even the const
+///          accessors may allocate; the array models a dense range filled in lazily, not a set.
 template <typename T, bool AutoOptimizing = true>
 class SparseArray {
 
@@ -32,6 +38,7 @@ public:
 
     using VariantT = std::variant<std::vector<std::optional<T>>, MemCountingMap<T>>;
 
+    /// @brief Walks the filled slots in whichever of the two representations is in use.
     class Iterator {
 
         friend class SparseArray;
@@ -40,33 +47,33 @@ public:
         
         Iterator() = delete;
 
-        Iterator(std::vector<std::optional<T>>& vector) : 
+        Iterator(std::vector<std::optional<T>>& vector, size_t startingIndex = 0) : 
             m_optVector{std::ref(vector)}, m_optMap{std::nullopt}, 
-            m_optVectorIndex{0}, m_optMapIterator{std::nullopt} {
-
-            size_t n = vector.size();
+            m_optVectorIndex{startingIndex}, m_optMapIterator{std::nullopt} {
+            
+            const size_t n = vector.size();
             while (m_optVectorIndex.value() < n && !vector[m_optVectorIndex.value()].has_value())  {
                 ++(m_optVectorIndex.value());
-            }
+            }   
         }
 
         Iterator(MemCountingMap<T>& map) : 
             m_optVector{std::nullopt}, m_optMap{std::ref(map)},
             m_optVectorIndex{std::nullopt}, m_optMapIterator{map.begin()} {}
 
-        Iterator(std::vector<std::optional<T>>& vector, size_t startingIndex) : 
-            m_optVector{std::ref(vector)}, m_optMap{std::nullopt}, 
-            m_optVectorIndex{startingIndex}, m_optMapIterator{std::nullopt} {
-            
-            size_t n = vector.size();
-            while (m_optVectorIndex.value() < n && !vector[m_optVectorIndex.value()].has_value())  {
-                ++(m_optVectorIndex.value());
-            }   
-        }
-
         Iterator(MemCountingMap<T>& map, const typename MemCountingMap<T>::iterator startingMapIterator) : 
             m_optVector{std::nullopt}, m_optMap{std::ref(map)},
             m_optVectorIndex{std::nullopt}, m_optMapIterator{startingMapIterator} {}
+
+        /// @brief Advances the vector index to the next filled slot, or to the end.
+        void advanceToNextFilledSlot() {
+            auto& vector = m_optVector.value().get();
+            const size_t n = vector.size();
+            ++(m_optVectorIndex.value());
+            while (m_optVectorIndex.value() != n && !vector[m_optVectorIndex.value()].has_value()) {
+                ++(m_optVectorIndex.value());
+            }
+        }
 
     public:
 
@@ -75,25 +82,13 @@ public:
                 ++(m_optMapIterator.value());
                 return *this;
             }
-            auto n = m_optVector.value().get().size();
-            ++(m_optVectorIndex.value());
-            while (m_optVectorIndex.value() != n && !m_optVector.value().get()[m_optVectorIndex.value()].has_value()) {
-                ++(m_optVectorIndex.value());
-            }
+            advanceToNextFilledSlot();
             return *this;
         }  
         
-        Iterator operator++(int unused) {
+        Iterator operator++(int) {
             Iterator iteratorStateBeforeIncrementing(*this);
-            if (m_optMap.has_value()) {
-                ++(m_optMapIterator.value());
-                return iteratorStateBeforeIncrementing;
-            }
-            auto n = m_optVector.value().get().size();
-            ++(m_optVectorIndex.value());
-            while (m_optVectorIndex.value() != n && !m_optVector.value().get()[m_optVectorIndex].has_value()) {
-                ++(m_optVectorIndex.value());
-            }
+            operator++();
             return iteratorStateBeforeIncrementing;
         }
 
@@ -117,6 +112,7 @@ public:
             return !(operator==(otherIterator));
         }
 
+        /// @brief Returns the slot index together with a pointer to the value held there.
         std::pair<size_t, T*> getIndexAndValuePtr() {
             if (m_optVector.has_value()) {
                 return {
@@ -131,19 +127,16 @@ public:
         }
 
         T* operator->() {
-            if (m_optVector.has_value()) return &m_optVector.value().get()[m_optVectorIndex.value()].value();
-            else return &m_optMapIterator.value();
+            return &operator*();
         }
 
         const T& operator*() const {
-            return const_cast<T&>(
-                const_cast<Iterator*>(this)->operator*()
-            );
+            return const_cast<Iterator*>(this)->operator*();
         }
 
         T& operator*() {
             if (m_optVector.has_value()) return m_optVector.value().get()[m_optVectorIndex.value()].value();
-            else return m_optMapIterator.value();
+            else return m_optMapIterator.value()->second;
         }
 
     private:
@@ -157,34 +150,8 @@ public:
     };
 
     SparseArray() = delete;
-    SparseArray(const size_t n, const T& defaultValue = {}) : 
+    SparseArray(size_t n, const T& defaultValue = {}) : 
         m_variantDataStorage{MemCountingMap<T>()}, m_logicalN{n}, m_defaultValue{defaultValue} {}
-
-    template <bool OtherAutoOptimizing>
-    SparseArray(const SparseArray<T, OtherAutoOptimizing>& otherSparseArray) :
-        m_variantDataStorage{otherSparseArray}, m_logicalN{otherSparseArray.m_logicalN}, m_defaultValue{otherSparseArray.m_defaultValue} {}
-
-    template <bool OtherAutoOptimizing>
-    SparseArray(SparseArray<T, OtherAutoOptimizing>&& otherSparseArray) :
-        m_variantDataStorage{std::move(otherSparseArray)}, m_logicalN{otherSparseArray.m_logicalN}, m_defaultValue{otherSparseArray.m_defaultValue} {}    
-
-    template <bool OtherAutoOptimizing>
-    SparseArray<T, AutoOptimizing>& operator=(const SparseArray<T, OtherAutoOptimizing>& otherSparseArray) {
-        m_variantDataStorage = otherSparseArray.m_variantDataStorage;
-        m_defaultValue = otherSparseArray.m_defaultValue;
-        m_logicalN = otherSparseArray.m_logicalN;
-        return *this;
-    }    
-
-    template <bool OtherAutoOptimizing>
-    SparseArray<T, AutoOptimizing>& operator=(SparseArray<T, OtherAutoOptimizing>&& otherSparseArray) {
-        if (this == &otherSparseArray) return *this;
-        m_variantDataStorage = std::move(otherSparseArray.m_variantDataStorage);
-        m_defaultValue = std::move(otherSparseArray.m_defaultValue);
-        m_logicalN = otherSparseArray.m_logicalN;
-        otherSparseArray.m_logicalN = 0UL;
-        return *this;
-    } 
 
     T getDefaultValue() const {return m_defaultValue;}
 
@@ -211,12 +178,12 @@ public:
         }
     }
 
+    /// @brief Reads a slot; an empty slot is filled with the default value first.
     const T& operator[](size_t i) const {
-        return const_cast<const T&>(
-            const_cast<SparseArray&>(*this)[i]
-        );
+        return const_cast<SparseArray&>(*this)[i];
     }
 
+    /// @brief Reads or writes a slot, filling an empty one with the default value.
     T& operator[](size_t i) {
         if (MemCountingMap<T>* castedToMapPtr = std::get_if<MemCountingMap<T>>(&m_variantDataStorage);
             castedToMapPtr != nullptr) {
@@ -224,35 +191,23 @@ public:
             auto& castedToMap = *castedToMapPtr;
             if (castedToMap.find(i) == castedToMap.end()) {
                 castedToMap[i] = m_defaultValue;
-                size_t bytesAllocated = getAllocatedBytesInCaseOfMap();
-                if (bytesAllocated >= m_logicalN * sizeof(std::optional<T>) && AutoOptimizing) {
-                    transformFromMapToVector();
-                } else {
+                if (!(AutoOptimizing && isMapWorthTurningIntoVector())) {
                     return castedToMap[i];
                 }
+                transformFromMapToVector();
             } else {
                 return castedToMap[i];
             }
         }
-        
-        // std::string underlyingAlternative = "unknown";
-        // if (std::holds_alternative<std::vector<std::optional<T>>>(m_variantDataStorage)) underlyingAlternative = "vector";
-        // else if (std::holds_alternative<MemCountingMap<T>>(m_variantDataStorage)) underlyingAlternative = "map";
-        // logging::log_trace(
-        //     "(In " + std::to_string((size_t) (this)) + ") Underlying type is " 
-        //     + underlyingAlternative + " and i = " + std::to_string(i)
-        //     + " while m_logicalN = " + std::to_string(m_logicalN) + "."
-        // );
 
         auto& castedToVector = std::get<std::vector<std::optional<T>>>(m_variantDataStorage);
         if (!castedToVector[i].has_value()) castedToVector[i] = m_defaultValue;
         return castedToVector[i].value();
     }
 
+    /// @brief Tells whether a slot has been filled, without filling it.
     bool hasDataAt(size_t i) const {
-        MemCountingMap<T>* castedToMapPtr = std::get_if<MemCountingMap<T>>(
-            &(const_cast<SparseArray<T, AutoOptimizing>*>(this)->m_variantDataStorage)
-        );
+        const MemCountingMap<T>* castedToMapPtr = std::get_if<MemCountingMap<T>>(&m_variantDataStorage);
         if (castedToMapPtr != nullptr) {
             return castedToMapPtr->find(i) != castedToMapPtr->end();
         }
@@ -274,13 +229,12 @@ public:
         return m_defaultValue;
     }
 
+    /// @brief Turns the map into a vector if the map has grown past what the vector would cost.
     void optimize() {
         if (std::holds_alternative<std::vector<std::optional<T>>>(m_variantDataStorage)) {
             return;
         }
-        auto& castedToMap = std::get<MemCountingMap<T>>(m_variantDataStorage);
-        size_t bytesAllocated = getAllocatedBytesInCaseOfMap();
-        if (bytesAllocated >= m_logicalN * sizeof(std::optional<T>)) {
+        if (isMapWorthTurningIntoVector()) {
             transformFromMapToVector();
         }
     }
@@ -293,22 +247,18 @@ private:
         )).get_allocator().getAllocatedBytes();
     }
 
+    /// @brief Compares what the map holds now with what the dense vector would take.
+    bool isMapWorthTurningIntoVector() const {
+        return getAllocatedBytesInCaseOfMap() >= m_logicalN * sizeof(std::optional<T>);
+    }
+
     void transformFromMapToVector() {
-        // logging::log_debug("Transforming map to vector in sparse array object...");
         std::vector<std::optional<T>> rowDataAsVector(m_logicalN, std::nullopt);
-        auto& castedToMap = std::get<MemCountingMap<T>>(
-            static_cast<VariantT&>(m_variantDataStorage)
-        );
-        for (const auto& [i, t] : castedToMap) {
+        auto& castedToMap = std::get<MemCountingMap<T>>(m_variantDataStorage);
+        for (auto& [i, t] : castedToMap) {
             rowDataAsVector[i] = std::move(t);
         }
-        // BaseClass::operator=(std::move(rowDataAsVector));
         m_variantDataStorage.template emplace<std::vector<std::optional<T>>>(std::move(rowDataAsVector));
-        auto castedToVectorPtr = std::get_if<std::vector<std::optional<T>>>(&m_variantDataStorage);
-        // logging::log_debug(
-        //     std::string("Transforming map to vector in sparse array object ")
-        //     + (castedToVectorPtr != nullptr ? "succeeded." : "failed.")
-        // );
     }
 
     VariantT m_variantDataStorage;
