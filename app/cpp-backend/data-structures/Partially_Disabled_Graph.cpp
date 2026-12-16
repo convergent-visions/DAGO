@@ -8,15 +8,6 @@ bool PartiallyDisabledGraph::PartiallyDisabledNeighbourhoodView::shouldIgnoreAnd
     const PartiallyDisabledGraph::NeighbourhoodIterator& it
 ) const {
 
-    // if (auto castedOwner = dynamic_cast<const PartiallyDisabledGraph*>(m_owner);
-    //     castedOwner != nullptr) {
-
-    //     return castedOwner->m_disabledFlags[*it];
-    // } else {
-    //     throw std::runtime_error{
-    //         "Partially Disabled Neighbourhood View error: owner is not of type PartiallyDisabledGraph"
-    //     };
-    // }
     if (reachedEnd(it)) return false;
     return static_cast<const PartiallyDisabledGraph*>(m_owner)->m_disabledFlags[*it];
 }
@@ -48,7 +39,6 @@ PartiallyDisabledGraph::PartiallyDisabledGraph(
 ) : PartiallyDisabledGraph{graphPtr, storingPolicy} {
     for (const auto v : verticesToDisable) {
         m_disabledFlags[v] = true;
-        // std::cout << "v: " << v << "\n"; 
     }
 }
 

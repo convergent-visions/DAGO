@@ -26,7 +26,6 @@ using namespace net;
 
 namespace po = boost::program_options;
 
-grpc::Server* grpcLayoutServicePtr;
 bool* mainProcessRunningPtr;
 
 po::options_description createOptionsDescription() {
@@ -82,14 +81,15 @@ bool checkIfRequiredParamMissing(const po::variables_map& vm) {
 
 void handleSigTStp(int sigtstp) {
   logging::log_info("Received SIGTSTP, will attempt to close the service...");
-  // grpcLayoutServicePtr->Shutdown();
+  // Only the flag is set here: grpc::Server::Shutdown is not safe to call from a
+  // signal handler. The main loop sees the flag and shuts the server down itself.
   *mainProcessRunningPtr = false;
 }
 
 
 void handleSigint(int sigint) {
   logging::log_info("Received SIGINT, will attempt to close the service...");
-  // grpcLayoutServicePtr->Shutdown();
+  // See handleSigTStp: the shutdown itself belongs to the main loop, not here.
   *mainProcessRunningPtr = false;
 }
 
@@ -170,12 +170,10 @@ int main(int argc, char** argv) {
   }
   builder.RegisterService(&grpcLayoutService);
   std::unique_ptr<grpc::Server> grpcServer(builder.BuildAndStart());
-  grpcLayoutServicePtr = grpcServer.get();
   logging::log_info(
     "Started grpc server on " + layoutServiceIpAddress + ":"
     + std::to_string(layoutServicePort) + "." 
   );
-  // grpcServer->Wait();
   std::thread grpcServerThread([&grpcServer]() -> void {
     grpcServer->Wait();
   });

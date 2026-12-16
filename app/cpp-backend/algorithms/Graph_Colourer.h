@@ -336,14 +336,6 @@ private:
         m_disputableEdgesPerLevel = std::make_unique<ArrayOfArrays<Edge>>(
             graph_preprocessing::findDisputableEdgesPerLevel(*m_graph)
         );
-        // auto& disputableEdgesPerLevelValue = *(m_disputableEdgesPerLevel.value());
-        // size_t n = disputableEdgesPerLevelValue.getNumberOfNestedArrays();
-        // m_cumDisputableEdgesPerLevelCounts = std::vector<size_t>(n, 0);
-        // auto& cumDisputableEdgesPerLevelCountsValue = m_cumDisputableEdgesPerLevelCounts.value();
-        // cumDisputableEdgesPerLevelCountsValue[0] = disputableEdgesPerLevelValue.getSizeOfArr(0);
-        // for (size_t level=1; level<n; ++level) {
-        //     cumDisputableEdgesPerLevelCountsValue[level] = cumDisputableEdgesPerLevelCountsValue[level-1] + disputableEdgesPerLevelValue.getSizeOfArr(level);
-        // }
     }
 
     /// @brief Computes the vertices per level unless they are already available.
@@ -352,15 +344,6 @@ private:
         m_verticesPerLevel = std::make_unique<ArrayOfArrays<uint32_t>>(
             graph_preprocessing::findVerticesPerLevels(*m_graph)
         );
-        // TODO: extract to seperate function
-        // auto& verticesPerLevelValue = *(m_verticesPerLevel.value());
-        // size_t n = m_verticesPerLevel.value()->getNumberOfNestedArrays();
-        // m_cumVerticesPerLevelCounts = std::vector<size_t>(n, 0);
-        // auto& cumVerticesPerLevelCountsValue = m_cumVerticesPerLevelCounts.value();
-        // cumVerticesPerLevelCountsValue[0] = verticesPerLevelValue.getSizeOfArr(0);
-        // for (size_t level=1; level<n; ++level) {
-        //     cumVerticesPerLevelCountsValue[level] = cumVerticesPerLevelCountsValue[level-1] + verticesPerLevelValue.getSizeOfArr(level);
-        // }
     }
 
     const AlgorithmParams m_algorithmParams;
