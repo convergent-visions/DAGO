@@ -254,7 +254,9 @@ private:
     void adjustAllYCoordinatesToSatisifyDownwardFlow();
 
     // Returns higehst y coord assigned to any vertice during the execution of the method
-    double findInitialLayoutForColouredSubgraph(
+    /// @brief Lays the subgraph of one colour out and records its largest Y coordinate.
+    /// @details The result is stored in m_colourSubgraphsLargestYCoords, keyed by colour.
+    void findInitialLayoutForColouredSubgraph(
         ArrayOfArraysInterface<uint32_t>& verticesPerLevelForColour, 
         std::pair<double, double> startingPositionForColourRoot, 
         const std::pair<double, double>& boxBounds
