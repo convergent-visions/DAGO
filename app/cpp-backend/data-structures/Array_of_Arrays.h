@@ -13,8 +13,6 @@ class ArrayOfArrays : public ArrayOfArraysInterface<T> {
 
 public: 
 
-    using MaxSizesStorage = typename ArrayOfArraysInterface<T>::MaxSizesStorage;
-
     // TODO: add constructors with std::vector<size_t>&& types to improve efficiency.
 
     ArrayOfArrays(const ArrayOfArrays<T>&) = delete;
@@ -25,7 +23,7 @@ public:
 
         m_arraysOfTsSizes = otherArrayOfArrays.m_arraysOfTsSizes;
         m_memoryOffsets = otherArrayOfArrays.m_memoryOffsets;
-        m_maxSizesStorage = otherArrayOfArrays.m_maxSizesStorage;
+        m_maxSizes = otherArrayOfArrays.m_maxSizes;
         m_linearizedMemory = otherArrayOfArrays.m_linearizedMemory;
         otherArrayOfArrays.setNullptrs();
     }
@@ -49,7 +47,7 @@ protected:
     using ArrayOfArraysInterface<T>::m_linearizedMemory;
     using ArrayOfArraysInterface<T>::m_arraysOfTsSizes;
     using ArrayOfArraysInterface<T>::m_memoryOffsets;
-    using ArrayOfArraysInterface<T>::m_maxSizesStorage;
+    using ArrayOfArraysInterface<T>::m_maxSizes;
 
 private:
 
@@ -79,7 +77,7 @@ private:
         free(m_linearizedMemory);
         delete m_arraysOfTsSizes;
         delete m_memoryOffsets;
-        delete m_maxSizesStorage;
+        delete m_maxSizes;
         setNullptrs();
     }
 
@@ -87,22 +85,19 @@ private:
         m_linearizedMemory = nullptr;
         m_arraysOfTsSizes = nullptr;
         m_memoryOffsets = nullptr;
-        m_maxSizesStorage = nullptr;
+        m_maxSizes = nullptr;
     }
 
     /// @brief Lays the groups out back to back, each at the offset its capacity leaves.
     void initializeMemoryOffsetsField() {
-        const auto& arraysOfTsSizesRef = *m_arraysOfTsSizes;
-        const size_t n = arraysOfTsSizesRef.size();
-        const bool addSizesAllowed = m_maxSizesStorage->allowsAddSizes();
+        const auto& maxSizes = *m_maxSizes;
+        const size_t n = maxSizes.size();
         m_memoryOffsets = new std::vector<size_t>(n, 0);
         auto& memoryOffsetsRef = *m_memoryOffsets;
         for (size_t arrIndex = 1; arrIndex < n; ++arrIndex) {
             const size_t previousArrIndex = arrIndex - 1;
-            memoryOffsetsRef[arrIndex] = memoryOffsetsRef[previousArrIndex] + (addSizesAllowed
-                ? m_maxSizesStorage->checkMaxSizeForArray(previousArrIndex)
-                : arraysOfTsSizesRef[previousArrIndex]
-            );
+            memoryOffsetsRef[arrIndex] =
+                memoryOffsetsRef[previousArrIndex] + maxSizes[previousArrIndex];
         }
     }
 

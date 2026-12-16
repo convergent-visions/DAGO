@@ -3,7 +3,6 @@
 
 #include <memory>
 #include <vector>
-#include <variant>
 #include <stdexcept>
 #include <numeric>
 
@@ -136,38 +135,25 @@ public:
 
     // TODO: add constructors with std::vector<size_t>&& types to improve efficiency.
 
-    ArrayOfArraysInterface(const std::vector<size_t>& arraysOfTsSizes) : 
-        m_arraysOfTsSizes{new std::vector<size_t>(arraysOfTsSizes)}, 
-        m_maxSizesStorage{new MaxSizesStorage(nullptr)} {}
-
+    /// @brief Takes the live size and the capacity of every group.
+    /// @details The two vectors have to be of equal length; the derived type checks that
+    ///          before this constructor runs.
     ArrayOfArraysInterface(const std::vector<size_t>& arraysOfTsSizes, const std::vector<size_t>& maxSizes) :
         m_arraysOfTsSizes{new std::vector<size_t>(arraysOfTsSizes)}, 
-        m_maxSizesStorage{new MaxSizesStorage(maxSizes)} {}
+        m_maxSizes{new std::vector<size_t>(maxSizes)} {}
 
     inline size_t getNumberOfNestedArrays() const {
         return m_arraysOfTsSizes->size();
     }    
 
     inline size_t getSizeOfArr(size_t arrIndex) const {
-        auto& arraysOfTsSizesRef = *m_arraysOfTsSizes;
-        if (arrIndex >= arraysOfTsSizesRef.size()) {
-            throw std::runtime_error{
-                "Array Of Arrays error: array index too large"
-            };
-        }
-        return arraysOfTsSizesRef[arrIndex];
+        assertArrIndexInRange(arrIndex);
+        return (*m_arraysOfTsSizes)[arrIndex];
     }
 
     inline size_t getMaxSizeOfArr(size_t arrIndex) const {
-        auto& arraysOfTsSizesRef = *m_arraysOfTsSizes;
-        if (arrIndex >= arraysOfTsSizesRef.size()) {
-            throw std::runtime_error{
-                "Array Of Arrays error: array index too large"
-            };
-        }
-        auto& maxSizesStorageRef = *m_maxSizesStorage;
-        if (!maxSizesStorageRef.allowsAddSizes()) return arraysOfTsSizesRef[arrIndex];
-        return maxSizesStorageRef.checkMaxSizeForArray(arrIndex);
+        assertArrIndexInRange(arrIndex);
+        return (*m_maxSizes)[arrIndex];
     }
 
     /// @brief Borrows the group at the given index with access to its live size.
@@ -182,12 +168,9 @@ public:
         return NestedArrayView(this, arrIndex, m_linearizedMemory + (*m_memoryOffsets)[arrIndex], arraysOfTsSizesRef[arrIndex], getMaxSizeOfArr(arrIndex));
     }
 
+    /// @brief Sets the live size of a group, up to its capacity.
     void resize(size_t arrIndex, size_t arrNewSize) {
         assertMaxSizeNotExceeded(arrIndex, arrNewSize);
-        if (!m_maxSizesStorage->allowsAddSizes()) {
-            delete m_maxSizesStorage;
-            m_maxSizesStorage = new MaxSizesStorage(*m_arraysOfTsSizes);
-        }
         (*m_arraysOfTsSizes)[arrIndex] = arrNewSize;
     }
 
@@ -198,62 +181,30 @@ protected:
 
     ArrayOfArraysInterface() {}
 
-    // Initialzied with an object of type `nullptr_t` stores information that no addditional space has been allocated.
-    struct MaxSizesStorage : public std::variant<nullptr_t, size_t, std::vector<size_t>> {
-        using BaseClass = std::variant<nullptr_t, size_t, std::vector<size_t>>;
-
-        MaxSizesStorage() = delete;
-        MaxSizesStorage(nullptr_t) : BaseClass{nullptr} {}
-        MaxSizesStorage(size_t universalMaxSize) : BaseClass{universalMaxSize} {}
-        MaxSizesStorage(const std::vector<size_t>& maxSizes) : BaseClass{maxSizes} {}
-        MaxSizesStorage(std::vector<size_t>&& maxSizes) : BaseClass{std::move(maxSizes)} {}
-
-        inline bool allowsAddSizes() const {return !std::holds_alternative<nullptr_t>(*this);}
-        
-        // Calling this functon when it stores `nullptr_t` can lead to undefined behaviour.
-        // Always check if the object stores `nullptr_t` with `allowsAddSizes` method beforehand.
-        inline size_t checkMaxSizeForArray(size_t arrIndex) const {
-            void* vp = nullptr;
-            if ((vp = (void*) std::get_if<size_t>(this)) != nullptr) {
-                return *((size_t*) vp);
-            } else if ((vp = (void*) std::get_if<std::vector<size_t>>(this)) != nullptr) {
-                return ((std::vector<size_t>*) vp)->operator[](arrIndex);
-            }
-            throw std::runtime_error{
-                "Max Sizes Storage error: stored type does not allow max size checking"
-            };
-        }
-
-    };
-
-    void assertMaxSizeNotExceeded(size_t arrIndex, size_t newSize) {
-        auto& arraysOfTsSizesRef = *m_arraysOfTsSizes;
-        if (arrIndex >= arraysOfTsSizesRef.size()) {
+    /// @brief Rejects an index outside the groups.
+    void assertArrIndexInRange(size_t arrIndex) const {
+        if (arrIndex >= m_arraysOfTsSizes->size()) {
             throw std::runtime_error{
                 "Array Of Arrays error: array index too large"
             };
         }
-        bool addSizeAllowed = m_maxSizesStorage->allowsAddSizes();
-        if (!addSizeAllowed && arraysOfTsSizesRef[arrIndex] < newSize) {
+    }
+
+    /// @brief Rejects a live size that would not fit in the group's capacity.
+    void assertMaxSizeNotExceeded(size_t arrIndex, size_t newSize) const {
+        assertArrIndexInRange(arrIndex);
+        if ((*m_maxSizes)[arrIndex] < newSize) {
             throw std::runtime_error{
-                "Array Of Arrays error: resizing array at index" + 
+                "Array Of Arrays error: resizing array at index " + 
                 std::to_string(arrIndex) + " would result in exceeding its max size"
             };
-        } else if (addSizeAllowed) {
-            size_t arrMaxSize = m_maxSizesStorage->checkMaxSizeForArray(arrIndex);
-            if (arrMaxSize < newSize) {
-                throw std::runtime_error{
-                    "Array Of Arrays error: resizing array at index " + 
-                    std::to_string(arrIndex) + " would result in exceeding its max size"
-                };
-            }
         }
     }
 
     T* m_linearizedMemory = nullptr;
     std::vector<size_t>* m_arraysOfTsSizes = nullptr;
     std::vector<size_t>* m_memoryOffsets = nullptr;
-    MaxSizesStorage* m_maxSizesStorage = nullptr;
+    std::vector<size_t>* m_maxSizes = nullptr;
 
 };   
 
