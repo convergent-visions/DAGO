@@ -125,6 +125,55 @@ private:
         }
     };
 
+    /// @brief The buffers the greedy colouring reuses from one level to the next.
+    /// @details Held together rather than passed one by one, and reused rather than
+    ///          rebuilt, so that a level costs no allocation of its own.
+    struct GreedyColouringBuffers {
+        /// One mailbox per vertex of the graph, carrying the offers it received.
+        std::vector<ColouringStageMailbox> vertexMailboxes;
+        /// The vertices of the level being processed, plus any pulled in by rerouting.
+        std::vector<uint32_t> levelVertices;
+        /// The vertices below the level that received at least one offer.
+        std::vector<uint32_t> offeredVertices;
+        /// The vertices below a merged set whose colour the recolouring may move.
+        std::vector<uint32_t> verticesBelowSet;
+        /// The distinct colours held inside one merged set.
+        std::unordered_set<uint32_t> candidateColours;
+        /// @warning Shared by the colour assignment and the merge step on purpose.
+        ///          Clearing a map does not shrink its bucket count, so a map that has
+        ///          held one phase's keys iterates its next fill in a different order,
+        ///          and both phases pick a winner by scanning for a maximum. Splitting
+        ///          this in two therefore changes which key wins a tie, and with it the
+        ///          colouring.
+        std::unordered_map<uint32_t, uint64_t> offerCounts;
+        /// One shared set per vertex; vertices merged together share one set object.
+        std::vector<std::shared_ptr<std::unordered_set<uint32_t>>> mergeSetsPointers;
+    };
+
+    /// @brief Collects a level and offers its colours to the vertices below it.
+    static void collectLevelAndSendOffers(
+        GraphInterface& graph, ArrayOfArraysInterface<uint32_t>& verticesPerLevel, size_t k,
+        uint32_t minColour, uint32_t maxColour,
+        const std::optional<int64_t>& optNativeColour,
+        GreedyColouringBuffers& buffers, const std::vector<uint32_t>& vertexColours
+    );
+
+    /// @brief Gives each offered vertex the colour it was offered most often.
+    void assignColoursByMajorityOffer(
+        GreedyColouringBuffers& buffers, std::vector<uint32_t>& vertexColours, bool traceVvEnabled
+    ) const;
+
+    /// @brief Unions the level's vertices into merge sets by how often they offered each other.
+    static void buildMergeSets(
+        const AlgorithmParams& algorithmParams, size_t k, GreedyColouringBuffers& buffers
+    );
+
+    /// @brief Gives each merged set holding more than one colour the colour that scores best.
+    void recolourMergedSets(
+        GraphInterface& graph, size_t k, GreedyColouringBuffers& buffers,
+        std::vector<uint32_t>& vertexColours, bool traceEnabled
+    ) const;
+
     // Returns `{false, _}` if no valid starting level was found, otherwise returns `{true, starting_level}`.
     /// @brief Finds the first level eligible for greedy colouring.
     static std::pair<bool, uint32_t> determineTheStartingLevel(

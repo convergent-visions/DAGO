@@ -360,6 +360,231 @@ void GraphColourer::repairColoursOutsideRange(
 }
 
 
+void GraphColourer::collectLevelAndSendOffers(
+    GraphInterface& graph, ArrayOfArraysInterface<uint32_t>& verticesPerLevel, size_t k,
+    uint32_t minColour, uint32_t maxColour,
+    const std::optional<int64_t>& optNativeColour,
+    GreedyColouringBuffers& buffers, const std::vector<uint32_t>& vertexColours
+) {
+    buffers.levelVertices.clear();
+    buffers.offeredVertices.clear();
+    NestedArrayView<uint32_t> verticesAtKIndices = verticesPerLevel.getNestedArrayView(k);
+    buffers.levelVertices.clear();
+    buffers.offeredVertices.clear();
+    size_t nk = verticesAtKIndices.size();
+    for (size_t i=0; i<nk; ++i) {
+        uint32_t uIndex = verticesAtKIndices[i];
+        buffers.levelVertices.emplace_back(uIndex);
+        buffers.vertexMailboxes[uIndex].resetForPing(k);
+    }
+
+    for (size_t i=0; i<nk; ++i) {
+        uint32_t uIndex = verticesAtKIndices[i];
+        for (const uint32_t vIndex : graph.N(uIndex)) {
+            if (optNativeColour.has_value() &&
+                optNativeColour.value() != static_cast<ColouredGraph&>(graph).getVertexColour(vIndex)) {
+                
+                continue;
+            }
+            if (buffers.vertexMailboxes[vIndex].lastPing != k) {
+                buffers.offeredVertices.emplace_back(vIndex);
+                buffers.vertexMailboxes[vIndex].resetForPing(k);
+            }
+            instantlyRerouteOfferPacketsToPreds(
+                graph, minColour, maxColour, vIndex, uIndex, k, 
+                buffers.vertexMailboxes, vertexColours, buffers.levelVertices
+            );
+        }
+    }
+
+}
+
+
+void GraphColourer::assignColoursByMajorityOffer(
+    GreedyColouringBuffers& buffers, std::vector<uint32_t>& vertexColours, bool traceVvEnabled
+) const {
+    std::string offerSummaryStr;
+    for (const uint32_t vIndex : buffers.offeredVertices) {
+        buffers.offerCounts.clear();
+        offerSummaryStr.clear();
+        for (const uint32_t uIndex : buffers.vertexMailboxes[vIndex].receivedOfferPackets) {
+            // uint64_t{} == 0, so an explicit zero initialisation is not needed
+            const uint32_t offeredColour = vertexColours[uIndex];
+            ++buffers.offerCounts[offeredColour];
+            if (!traceVvEnabled) continue;
+        
+            if (!offerSummaryStr.empty()) {
+                offerSummaryStr += ", "; 
+            }
+            offerSummaryStr += "(" + std::to_string(uIndex) + ", c=" + std::to_string(offeredColour) + " )";
+        }
+
+        logging::log_trace_vv([&] {
+            return
+                "Vertex offer summary map for v = " + std::to_string(vIndex) +
+                ": " + offerSummaryStr + ".";
+        });
+
+        uint32_t chosenColour = 0;
+        uint64_t bestOfferCount = 0;
+        for (const auto& [offeredColour, offerCount] : buffers.offerCounts) {
+            if (offerCount <= bestOfferCount) continue;
+            chosenColour = offeredColour;
+            bestOfferCount = offerCount;
+        }
+
+        logging::log_trace_v([&] {
+            return
+                "Chosen colour for v = " + std::to_string(vIndex) +
+                ": " + std::to_string(chosenColour) + ".";
+        });
+
+        vertexColours[vIndex] = chosenColour;
+    }
+}
+
+
+void GraphColourer::buildMergeSets(
+    const AlgorithmParams& algorithmParams, size_t k, GreedyColouringBuffers& buffers
+) {
+    for (const uint32_t uIndex : buffers.levelVertices) {
+        buffers.mergeSetsPointers[uIndex] = std::make_shared<std::unordered_set<uint32_t>>(
+            std::initializer_list<uint32_t>{uIndex}
+        );
+    }
+    
+    for (const uint32_t uIndex : buffers.levelVertices) {
+        buffers.offerCounts.clear();
+        for (const uint32_t vIndex : buffers.vertexMailboxes[uIndex].receivedOfferPackets) {
+            ++buffers.offerCounts[vIndex];
+        }
+
+        for (const auto& [vIndex, vCount] : buffers.offerCounts) {
+            if (!algorithmParams.shouldMergeFunction(k, vCount)) continue;
+            auto& setUPtr = buffers.mergeSetsPointers[uIndex];
+            auto& setVPtr = buffers.mergeSetsPointers[vIndex];
+            if (setUPtr != setVPtr) {
+                if (setVPtr->size() <= setUPtr->size()) {
+                    for (const uint32_t xIndex : *setVPtr) setUPtr->emplace(xIndex);
+                    setVPtr = setUPtr;
+                } else {
+                    for (const uint32_t xIndex : *setUPtr) setVPtr->emplace(xIndex);
+                    setUPtr = setVPtr;
+                }
+            }
+        }
+    }
+
+}
+
+
+void GraphColourer::recolourMergedSets(
+    GraphInterface& graph, size_t k, GreedyColouringBuffers& buffers,
+    std::vector<uint32_t>& vertexColours, bool traceEnabled
+) const {
+    for (const uint32_t uIndex : buffers.levelVertices) {
+        auto& setU = *buffers.mergeSetsPointers[uIndex];
+        if (setU.size() <= 1) continue; 
+        buffers.candidateColours.clear();
+        for (const uint32_t vIndex : setU) {
+            buffers.candidateColours.emplace(vertexColours[vIndex]);
+        }
+
+        if (buffers.candidateColours.size() == 1) continue;
+        buffers.verticesBelowSet.clear();
+        std::string setUStr;
+        std::string VmuStr;
+        if (traceEnabled) {
+            setUStr = "{";
+            VmuStr = "{";
+        }
+
+        for (const uint32_t xIndex : setU) {
+            for (const uint32_t vIndex : graph.N(xIndex)) {
+                auto& mailboxV = buffers.vertexMailboxes[vIndex];
+                if (mailboxV.lastPing != k || graph.getVertex(vIndex).level <= k) continue;
+                if (mailboxV.lastPing != -1) {
+                    mailboxV.lastPing = -1; 
+                    buffers.verticesBelowSet.emplace_back(vIndex);
+                }
+            }
+
+            if (!traceEnabled) continue;
+            if (setUStr.size() > 1) {
+                setUStr += ", ";
+            }
+            setUStr += std::to_string(xIndex);
+        }
+        if (traceEnabled) setUStr += "}";
+
+        // Resetting -1 pings
+        for (const uint32_t xIndex : setU) {
+            for (const uint32_t vIndex : graph.N(xIndex)) {
+                auto& mailboxV = buffers.vertexMailboxes[vIndex];
+                if (mailboxV.lastPing != -1 || graph.getVertex(vIndex).level <= k) continue;
+                mailboxV.lastPing = k; 
+            }
+        }
+
+        uint32_t bestColour = 0;
+        uint64_t baseScore = calculateSimpleScoreForColouring<std::vector<uint32_t>>(graph, &buffers.verticesBelowSet, vertexColours);
+        baseScore += calculateSimpleScoreForColouring<std::unordered_set<uint32_t>>(graph, &setU, vertexColours);
+        uint64_t bestScore = baseScore;
+
+        std::vector<std::pair<uint32_t, uint32_t>> baseColouring;
+        baseColouring.reserve(setU.size() + buffers.verticesBelowSet.size());
+        std::string baseColouringStr;
+        if (traceEnabled) baseColouringStr = "[";
+
+        for (const uint32_t xIndex : setU) {
+            baseColouring.emplace_back(xIndex, vertexColours[xIndex]);
+            if (!traceEnabled) continue;
+            baseColouringStr += "{" + std::to_string(xIndex) + ": " + std::to_string(vertexColours[xIndex]) + "} ";
+        }
+        for (const uint32_t vIndex : buffers.verticesBelowSet) {
+            baseColouring.emplace_back(vIndex, vertexColours[vIndex]);
+            if (!traceEnabled) continue;
+            if (VmuStr.size() > 1) {
+                VmuStr += ", ";
+            }
+            VmuStr += std::to_string(vIndex);
+            baseColouringStr += "{" + std::to_string(vIndex) + ": " + std::to_string(vertexColours[vIndex]) + "} ";
+        }
+
+        if (traceEnabled) {
+            VmuStr += "}";
+            baseColouringStr += "]";
+            logging::log_trace(
+                "Attempting recolouring for setU = " + setUStr + ", Vmu = " +
+                VmuStr + ", colouring = " + baseColouringStr + "."
+            );
+        }
+
+        for (const uint32_t candidateColour : buffers.candidateColours) {
+            for (const uint32_t xIndex : setU) vertexColours[xIndex] = candidateColour;
+            applyBestColouring<std::vector<uint32_t>>(graph, candidateColour, buffers.verticesBelowSet, vertexColours);
+            uint64_t score = 0;
+            score += calculateSimpleScoreForColouring<std::vector<uint32_t>>(graph, &buffers.verticesBelowSet, vertexColours);
+            score += calculateSimpleScoreForColouring<std::unordered_set<uint32_t>>(graph, &setU, vertexColours);
+            if (score < bestScore) {
+                bestScore = score;
+                bestColour = candidateColour;
+            }
+            // rollback colours
+            for (const auto& [xIndex, xColour] : baseColouring) {
+                vertexColours[xIndex] = xColour;
+            }
+        }
+
+        if (bestColour != 0) {
+            for (const uint32_t xIndex : setU) vertexColours[xIndex] = bestColour;
+            applyBestColouring<std::vector<uint32_t>>(graph, bestColour, buffers.verticesBelowSet, vertexColours);
+        }
+    }
+
+}
+
+
 std::pair<uint32_t, uint32_t> GraphColourer::applyGreedyColouring(
     GraphInterface& graph, 
     const AlgorithmParams& algorithmParams, 
@@ -372,9 +597,9 @@ std::pair<uint32_t, uint32_t> GraphColourer::applyGreedyColouring(
 ) {
     
     // TODO: Determine if we should allow a colour to have vertices lower than its child colours
-    NestedArrayView<uint32_t> verticesAtKIndices = verticesPerLevel.getNestedArrayView(startingLevel);
+    NestedArrayView<uint32_t> startingLevelVertices = verticesPerLevel.getNestedArrayView(startingLevel);
     const auto [minC, maxC] = seedStartingLevelColours(
-        verticesAtKIndices, colourAcquirerFunction, vertexColours
+        startingLevelVertices, colourAcquirerFunction, vertexColours
     );
 
     logging::log_debug(
@@ -386,88 +611,21 @@ std::pair<uint32_t, uint32_t> GraphColourer::applyGreedyColouring(
     );
 
     const size_t vertexCount = graph.getVertexCount();
-    std::vector<ColouringStageMailbox> vertexMailboxes(vertexCount, ColouringStageMailbox{}); 
-    std::vector<uint32_t> Vkr;
-    std::vector<uint32_t> Vnu;
-    std::vector<uint32_t> Vmu;
-    std::unordered_set<uint32_t> C;
-    std::unordered_map<uint32_t, uint64_t> vertexOfferSummaryMap;
-    std::string vertexOfferSummaryMapStr;
+    GreedyColouringBuffers buffers{};
+    buffers.vertexMailboxes.assign(vertexCount, ColouringStageMailbox{});
     // TODO: come up with a better way of merge set management than shared pointers.
     // Could implement Union/Find.
-    std::vector<std::shared_ptr<std::unordered_set<uint32_t>>> mergeSetsPointers(vertexCount, nullptr);
+    buffers.mergeSetsPointers.assign(vertexCount, nullptr);
 
     const bool traceVvEnabled = logging::isLoggingEnabled(Severity::trace_vv);
     const bool traceEnabled = logging::isLoggingEnabled(Severity::trace);
 
     const size_t levelCount = verticesPerLevel.getNumberOfNestedArrays();
     for (size_t k=startingLevel; k<levelCount; ++k) {
-        verticesAtKIndices = verticesPerLevel.getNestedArrayView(k); // could be optimized
-        Vkr.clear();
-        Vnu.clear();
-        size_t nk = verticesAtKIndices.size();
-        for (size_t i=0; i<nk; ++i) {
-            uint32_t uIndex = verticesAtKIndices[i];
-            Vkr.emplace_back(uIndex);
-            vertexMailboxes[uIndex].resetForPing(k);
-        }
-
-        for (size_t i=0; i<nk; ++i) {
-            uint32_t uIndex = verticesAtKIndices[i];
-            for (const uint32_t vIndex : graph.N(uIndex)) {
-                if (optNativeColour.has_value() &&
-                    optNativeColour.value() != static_cast<ColouredGraph&>(graph).getVertexColour(vIndex)) {
-                    
-                    continue;
-                }
-                if (vertexMailboxes[vIndex].lastPing != k) {
-                    Vnu.emplace_back(vIndex);
-                    vertexMailboxes[vIndex].resetForPing(k);
-                }
-                instantlyRerouteOfferPacketsToPreds(
-                    graph, minC, maxC, vIndex, uIndex, k, 
-                    vertexMailboxes, vertexColours, Vkr
-                );
-            }
-        }
-
-        for (const uint32_t vIndex : Vnu) {
-            vertexOfferSummaryMap.clear();
-            vertexOfferSummaryMapStr.clear();
-            for (const uint32_t uIndex : vertexMailboxes[vIndex].receivedOfferPackets) {
-                // uint64_t{} == 0, so an explicit zero initialisation is not needed
-                const uint32_t offeredColour = vertexColours[uIndex];
-                ++vertexOfferSummaryMap[offeredColour];
-                if (!traceVvEnabled) continue;
-            
-                if (!vertexOfferSummaryMapStr.empty()) {
-                    vertexOfferSummaryMapStr += ", "; 
-                }
-                vertexOfferSummaryMapStr += "(" + std::to_string(uIndex) + ", c=" + std::to_string(offeredColour) + " )";
-            }
-
-            logging::log_trace_vv([&] {
-                return
-                    "Vertex offer summary map for v = " + std::to_string(vIndex) +
-                    ": " + vertexOfferSummaryMapStr + ".";
-            });
-
-            uint32_t chosenColour = 0;
-            uint64_t bestOfferCount = 0;
-            for (const auto& [offeredColour, offerCount] : vertexOfferSummaryMap) {
-                if (offerCount <= bestOfferCount) continue;
-                chosenColour = offeredColour;
-                bestOfferCount = offerCount;
-            }
-
-            logging::log_trace_v([&] {
-                return
-                    "Chosen colour for v = " + std::to_string(vIndex) +
-                    ": " + std::to_string(chosenColour) + ".";
-            });
-
-            vertexColours[vIndex] = chosenColour;
-        }
+        collectLevelAndSendOffers(
+            graph, verticesPerLevel, k, minC, maxC, optNativeColour, buffers, vertexColours
+        );
+        assignColoursByMajorityOffer(buffers, vertexColours, traceVvEnabled);
         logging::log_trace([&] {
             return
                 "Graph"
@@ -477,134 +635,8 @@ std::pair<uint32_t, uint32_t> GraphColourer::applyGreedyColouring(
                 + std::to_string(m_greedyColouringApplyCalls) + ").";
         });
 
-        for (const uint32_t uIndex : Vkr) {
-            mergeSetsPointers[uIndex] = std::make_shared<std::unordered_set<uint32_t>>(
-                std::initializer_list<uint32_t>{uIndex}
-            );
-        }
-        
-        for (const uint32_t uIndex : Vkr) {
-            vertexOfferSummaryMap.clear();
-            for (const uint32_t vIndex : vertexMailboxes[uIndex].receivedOfferPackets) {
-                ++vertexOfferSummaryMap[vIndex];
-            }
-
-            for (const auto& [vIndex, vCount] : vertexOfferSummaryMap) {
-                if (!algorithmParams.shouldMergeFunction(k, vCount)) continue;
-                auto& setUPtr = mergeSetsPointers[uIndex];
-                auto& setVPtr = mergeSetsPointers[vIndex];
-                if (setUPtr != setVPtr) {
-                    if (setVPtr->size() <= setUPtr->size()) {
-                        for (const uint32_t xIndex : *setVPtr) setUPtr->emplace(xIndex);
-                        setVPtr = setUPtr;
-                    } else {
-                        for (const uint32_t xIndex : *setUPtr) setVPtr->emplace(xIndex);
-                        setUPtr = setVPtr;
-                    }
-                }
-            }
-        }
-
-        for (const uint32_t uIndex : Vkr) {
-            auto& setU = *mergeSetsPointers[uIndex];
-            if (setU.size() <= 1) continue; 
-            C.clear();
-            for (const uint32_t vIndex : setU) {
-                C.emplace(vertexColours[vIndex]);
-            }
-
-            if (C.size() == 1) continue;
-            Vmu.clear();
-            std::string setUStr;
-            std::string VmuStr;
-            if (traceEnabled) {
-                setUStr = "{";
-                VmuStr = "{";
-            }
-
-            for (const uint32_t xIndex : setU) {
-                for (const uint32_t vIndex : graph.N(xIndex)) {
-                    auto& mailboxV = vertexMailboxes[vIndex];
-                    if (mailboxV.lastPing != k || graph.getVertex(vIndex).level <= k) continue;
-                    if (mailboxV.lastPing != -1) {
-                        mailboxV.lastPing = -1; 
-                        Vmu.emplace_back(vIndex);
-                    }
-                }
-
-                if (!traceEnabled) continue;
-                if (setUStr.size() > 1) {
-                    setUStr += ", ";
-                }
-                setUStr += std::to_string(xIndex);
-            }
-            if (traceEnabled) setUStr += "}";
-
-            // Resetting -1 pings
-            for (const uint32_t xIndex : setU) {
-                for (const uint32_t vIndex : graph.N(xIndex)) {
-                    auto& mailboxV = vertexMailboxes[vIndex];
-                    if (mailboxV.lastPing != -1 || graph.getVertex(vIndex).level <= k) continue;
-                    mailboxV.lastPing = k; 
-                }
-            }
-
-            uint32_t bestColour = 0;
-            uint64_t baseScore = calculateSimpleScoreForColouring<std::vector<uint32_t>>(graph, &Vmu, vertexColours);
-            baseScore += calculateSimpleScoreForColouring<std::unordered_set<uint32_t>>(graph, &setU, vertexColours);
-            uint64_t bestScore = baseScore;
-
-            std::vector<std::pair<uint32_t, uint32_t>> baseColouring;
-            baseColouring.reserve(setU.size() + Vmu.size());
-            std::string baseColouringStr;
-            if (traceEnabled) baseColouringStr = "[";
-
-            for (const uint32_t xIndex : setU) {
-                baseColouring.emplace_back(xIndex, vertexColours[xIndex]);
-                if (!traceEnabled) continue;
-                baseColouringStr += "{" + std::to_string(xIndex) + ": " + std::to_string(vertexColours[xIndex]) + "} ";
-            }
-            for (const uint32_t vIndex : Vmu) {
-                baseColouring.emplace_back(vIndex, vertexColours[vIndex]);
-                if (!traceEnabled) continue;
-                if (VmuStr.size() > 1) {
-                    VmuStr += ", ";
-                }
-                VmuStr += std::to_string(vIndex);
-                baseColouringStr += "{" + std::to_string(vIndex) + ": " + std::to_string(vertexColours[vIndex]) + "} ";
-            }
-
-            if (traceEnabled) {
-                VmuStr += "}";
-                baseColouringStr += "]";
-                logging::log_trace(
-                    "Attempting recolouring for setU = " + setUStr + ", Vmu = " +
-                    VmuStr + ", colouring = " + baseColouringStr + "."
-                );
-            }
-
-            for (const uint32_t c : C) {
-                for (const uint32_t xIndex : setU) vertexColours[xIndex] = c;
-                applyBestColouring<std::vector<uint32_t>>(graph, c, Vmu, vertexColours);
-                uint64_t score = 0;
-                score += calculateSimpleScoreForColouring<std::vector<uint32_t>>(graph, &Vmu, vertexColours);
-                score += calculateSimpleScoreForColouring<std::unordered_set<uint32_t>>(graph, &setU, vertexColours);
-                if (score < bestScore) {
-                    bestScore = score;
-                    bestColour = c;
-                }
-                // rollback colours
-                for (const auto& [xIndex, xColour] : baseColouring) {
-                    vertexColours[xIndex] = xColour;
-                }
-            }
-
-            if (bestColour != 0) {
-                for (const uint32_t xIndex : setU) vertexColours[xIndex] = bestColour;
-                applyBestColouring<std::vector<uint32_t>>(graph, bestColour, Vmu, vertexColours);
-            }
-        }
-
+        buildMergeSets(algorithmParams, k, buffers);
+        recolourMergedSets(graph, k, buffers, vertexColours, traceEnabled);
         logging::log_trace([&] {
             return
                 "Graph"
