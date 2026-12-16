@@ -134,12 +134,20 @@ void sortChildrenByColourRecursively(ColourHierarchyNode& colourHierarchyNode) {
     }
 }
 
+/// @brief Closes a pipe opened by popen.
+/// @details A type rather than `decltype(&pclose)`, whose attributes a template
+///          argument cannot carry. unique_ptr never calls this with a null pipe.
+struct PipeCloser {
+    void operator()(FILE* pipe) const { pclose(pipe); }
+};
+
+
 /// @brief Runs the QAP solver script and returns whatever it printed, or nothing on failure.
 std::optional<std::string> runQapSolverScript(const std::string& qapInputFilePath) {
     const std::string command =
         "python3 " + std::string(qapSolverScriptPath) + " " + qapInputFilePath;
 
-    const std::unique_ptr<FILE, decltype(&pclose)> qapPipe(popen(command.c_str(), "r"), pclose);
+    const std::unique_ptr<FILE, PipeCloser> qapPipe(popen(command.c_str(), "r"));
     if (!qapPipe) {
         logging::log_warning("Skipping QAP as something went wrong...");
         return std::nullopt;

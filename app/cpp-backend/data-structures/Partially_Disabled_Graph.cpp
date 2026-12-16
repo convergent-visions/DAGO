@@ -162,7 +162,7 @@ void PartiallyDisabledGraph::enableVertices(const std::vector<uint32_t>& vertice
 
 
 void PartiallyDisabledGraph::changeStateOfVertices(const std::vector<std::pair<uint32_t, bool>>& newVerticesState) {
-    for (const auto [v, newState] : newVerticesState) {
+    for (const auto& [v, newState] : newVerticesState) {
         m_disabledFlags[v] = newState;
     }
 }

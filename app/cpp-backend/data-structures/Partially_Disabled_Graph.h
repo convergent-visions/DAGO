@@ -138,9 +138,12 @@ protected:
         Graph* operator->() const;
     };
 
-    GraphView m_graphView;
+    // Declared in the order the constructors initialise them, so that the written
+    // order is the real one: the null graph pointer is rejected while building
+    // m_disabledFlags, before m_graphView takes the pointer on.
     GraphStoringPolicy m_storingPolicy;
     std::vector<bool> m_disabledFlags;
+    GraphView m_graphView;
 
 };
 
