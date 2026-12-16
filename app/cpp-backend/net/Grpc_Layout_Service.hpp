@@ -35,6 +35,11 @@ public:
 
 private:
 
+    /// @brief Returns the colouring and drawing parameters this request should run with.
+    /// @details The service defaults, each replaced when the request carries an override.
+    std::pair<GraphColourer::AlgorithmParams, LayoutDrawer::AlgorithmParams>
+    resolveAlgorithmParams(const EdgeList& request) const;
+
     /// @brief Builds the graph, applies request parameters and writes the layout response.
     void processLayoutRequest(
         const EdgeList& request, GraphLayout& response, const std::string& graphId

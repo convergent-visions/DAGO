@@ -283,6 +283,86 @@ void pushLayoutToFirstQuarterOfCartesianSpace(
     }
 }
 
+/// @brief Copies the request's edges out and works out how many vertices they need.
+/// @details The count starts at the request's own num_vertices and grows to cover any
+///          endpoint beyond it.
+/// @warning An endpoint equal to the largest representable index makes `endpoint + 1`
+///          wrap to zero, so the count does not grow to cover it while the edge is
+///          still stored. The graph built from the result then indexes its adjacency
+///          list out of bounds. Nothing here rejects such a request.
+uint32_t collectEdgesFromRequest(const EdgeList& request, data_structures::ArgEdgeList& edges) {
+    edges.reserve(request.edges_size());
+
+    uint32_t numberOfVertices = request.num_vertices();
+    for (const auto& edge : request.edges()) {
+        const auto source = edge.srcvertexindex();
+        const auto destination = edge.destvertexindex();
+        numberOfVertices = std::max(numberOfVertices, source + 1);
+        numberOfVertices = std::max(numberOfVertices, destination + 1);
+        edges.emplace_back(source, destination);
+    }
+    return numberOfVertices;
+}
+
+
+/// @brief Runs the QAP ordering when the graph came out with colours to order.
+void orderColoursIfAnyExist(
+    ColouredGraph& graph, ColourHierarchyNode& colourHierarchyRoot, const std::string& graphId
+) {
+    if (colourHierarchyRoot.childrenPtrs.empty()) return;
+
+    logging::log_trace([&graphId] {
+        return "Preparing to run QAP for graph with id = " + graphId + "...";
+    });
+    logging::log_info([&] {
+        return "Colour hierarchy structure before QAP for graph with id = " +
+            graphId + ":\n" + describeColourHierarchy(colourHierarchyRoot) + ".";
+    });
+
+    orderColoursWithQap(graph, colourHierarchyRoot);
+
+    logging::log_info([&graphId] {
+        return "Ran QAP for graph with id = " + graphId + ".";
+    });
+    logging::log_info([&] {
+        return "Result colour hierarchy structure for graph with id = " + graphId + ":\n" +
+            describeColourHierarchy(colourHierarchyRoot) + ".";
+    });
+}
+
+
+/// @brief Drops the helper colour roots and moves the layout into the first quadrant.
+void finalisePositions(
+    std::vector<std::pair<double, double>>& positions,
+    uint32_t numberOfVertices,
+    const std::string& graphId
+) {
+    logging::log_trace([&graphId] {
+        return "Trimming helper colour roots for " + graphId + ".";
+    });
+    // Trimming vertices that may have been added as helper colour roots
+    positions.resize(numberOfVertices);
+    logging::log_debug([&graphId] {
+        return "Trimmed helper colour roots for " + graphId + ".";
+    });
+
+    flipYCoordinates(positions);
+    pushLayoutToFirstQuarterOfCartesianSpace(positions);
+}
+
+
+/// @brief Writes the computed positions into the response, replacing whatever was there.
+void writePositionsToResponse(
+    const std::vector<std::pair<double, double>>& positions, GraphLayout& response
+) {
+    response.clear_layoutpositions();
+    for (const auto& [x, y] : positions) {
+        CartesianCoord* newLayoutPositionPtr = response.add_layoutpositions();
+        newLayoutPositionPtr->set_x(x);
+        newLayoutPositionPtr->set_y(y);
+    }
+}
+
 }
 
 grpc::Status GrpcLayoutService::computeGraphLayout(
@@ -313,113 +393,79 @@ grpc::Status GrpcLayoutService::computeGraphLayout(
 }
 
 
+std::pair<GraphColourer::AlgorithmParams, LayoutDrawer::AlgorithmParams>
+GrpcLayoutService::resolveAlgorithmParams(const EdgeList& request) const {
+    auto colouringAlgParams = m_colouringAlgParams;
+    auto layoutAlgParams = m_layoutAlgParams;
+    if (!request.has_layout_params()) return {colouringAlgParams, layoutAlgParams};
+
+    const auto& overrides = request.layout_params();
+    if (overrides.has_graph_colourer()) {
+        colouringAlgParams = makeColouringParams(overrides.graph_colourer());
+    }
+    if (overrides.has_layout_drawer()) {
+        layoutAlgParams = makeDrawingParams(overrides.layout_drawer());
+    }
+    return {colouringAlgParams, layoutAlgParams};
+}
+
+
 void GrpcLayoutService::processLayoutRequest(
     const EdgeList& request, GraphLayout& response, const std::string& graphId
 ) {
     data_structures::ArgEdgeList edges;
-    const size_t numberOfEdges = request.edges_size();
-    edges.reserve(numberOfEdges);
-
-    uint32_t numberOfVertices = request.num_vertices();
-    for (const auto& edge : request.edges()) {
-        const auto source = edge.srcvertexindex();
-        const auto destination = edge.destvertexindex();
-        numberOfVertices = std::max(numberOfVertices, source + 1);
-        numberOfVertices = std::max(numberOfVertices, destination + 1);
-        edges.emplace_back(source, destination);
-    }
-
-    logging::log_info(
-        "Layout service received new rpc call for a graph with "
-        + std::to_string(numberOfVertices) + " vertices and "
-        + std::to_string(numberOfEdges) + " edges."
-    );
+    const uint32_t numberOfVertices = collectEdgesFromRequest(request, edges);
+    logging::log_info([&] {
+        return
+            "Layout service received new rpc call for a graph with "
+            + std::to_string(numberOfVertices) + " vertices and "
+            + std::to_string(edges.size()) + " edges.";
+    });
 
     Graph graph(numberOfVertices, edges);
 
-    logging::log_trace(
-        "Assigning levels in graph with id = " + graphId + "..."
-    );
+    logging::log_trace([&graphId] {
+        return "Assigning levels in graph with id = " + graphId + "...";
+    });
     graph_preprocessing::assignLevelsInGraph(graph);
-    logging::log_debug(
-        "Assigned levels in graph with id = " + graphId + "."
-    );
+    logging::log_debug([&graphId] {
+        return "Assigned levels in graph with id = " + graphId + ".";
+    });
 
-    logging::log_trace(
-        "Colouring vertices in graph with id = " + graphId + "..."
-    );
+    const auto [colouringAlgParams, layoutAlgParams] = resolveAlgorithmParams(request);
 
-    auto colouringAlgParams = m_colouringAlgParams;
-    auto layoutAlgParams = m_layoutAlgParams;
-
-    if (request.has_layout_params()) {
-        const auto& overrides = request.layout_params();
-        if (overrides.has_graph_colourer()) {
-            colouringAlgParams = makeColouringParams(overrides.graph_colourer());
-        }
-        if (overrides.has_layout_drawer()) {
-            layoutAlgParams = makeDrawingParams(overrides.layout_drawer());
-        }
-    }
-
+    logging::log_trace([&graphId] {
+        return "Colouring vertices in graph with id = " + graphId + "...";
+    });
     GraphColourer graphColourer(colouringAlgParams);
     graphColourer.setLogGraphId(graphId);
     auto&& [colouredGraph, colourHierarchyRootPtr] = graphColourer.assignColoursToGraph(
         graph, true, m_maxRecursionDepthInGraphColouring
     );
-    logging::log_info(
-        "Concluded colouring vertices in graph with id = " + graphId + "."
-    );
+    logging::log_info([&graphId] {
+        return "Concluded colouring vertices in graph with id = " + graphId + ".";
+    });
 
-    if (!colourHierarchyRootPtr->childrenPtrs.empty()) {
-        logging::log_trace(
-            "Preparing to run QAP for graph with id = " + graphId + "..."
-        );
-        logging::log_info([&] {
-            return "Colour hierarchy structure before QAP for graph with id = " +
-                graphId + ":\n" + describeColourHierarchy(*colourHierarchyRootPtr) + ".";
-        });
+    orderColoursIfAnyExist(colouredGraph, *colourHierarchyRootPtr, graphId);
 
-        orderColoursWithQap(colouredGraph, *colourHierarchyRootPtr);
-        logging::log_info(
-            "Ran QAP for graph with id = " + graphId + "."
-        );
-
-        logging::log_info([&] {
-            return "Result colour hierarchy structure for graph with id = " + graphId + ":\n" +
-                describeColourHierarchy(*colourHierarchyRootPtr) + ".";
-        });
-    }
-
-    logging::log_trace(
-        "Computing layout for graph with id = " + graphId + "..."
-    );
-
+    logging::log_trace([&graphId] {
+        return "Computing layout for graph with id = " + graphId + "...";
+    });
     LayoutDrawer layoutDrawer(layoutAlgParams);
     layoutDrawer.setLogGraphId(graphId);
     auto positions = layoutDrawer.findLayoutForGraph(
         colouredGraph, *colourHierarchyRootPtr, m_defaultEpsilonInLayoutDrawing
     );
 
-    logging::log_trace("Trimming helper colour roots for " + graphId + ".");
-    positions.resize(numberOfVertices); // Trimming vertices that may have been added as helper colour roots
-    logging::log_debug("Trimmed helper colour roots for " + graphId + ".");
-    flipYCoordinates(positions);
-    pushLayoutToFirstQuarterOfCartesianSpace(positions);
-    logging::log_info(
-        "Computed layout for graph with id = " + graphId + "."
-    );
+    finalisePositions(positions, numberOfVertices, graphId);
+    logging::log_info([&graphId] {
+        return "Computed layout for graph with id = " + graphId + ".";
+    });
 
-    response.clear_layoutpositions();
-    for (const auto& [x, y] : positions) {
-        CartesianCoord* newLayoutPositionPtr = response.add_layoutpositions();
-        newLayoutPositionPtr->set_x(x);
-        newLayoutPositionPtr->set_y(y);
-    }
-    logging::log_info(
-        "Finished processing layout computation rpc for graph with id = "
-        + graphId + "."
-    );
+    writePositionsToResponse(positions, response);
+    logging::log_info([&graphId] {
+        return "Finished processing layout computation rpc for graph with id = " + graphId + ".";
+    });
 }
 
 }
