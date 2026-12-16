@@ -47,15 +47,19 @@ public:
           m_buckets{bucketCount, std::unordered_set<T>{}},
           m_locationContainer{locationContainer} {}
 
-    /// @brief Updates an indexed element's bucket membership for the new position.
-    void moveElementToNewPosition(const T& element, double newPosition) {
+    /// @brief Moves an element into the bucket that `newPosition` falls in.
+    /// @details The stored position is not written. This class indexes positions that
+    ///          something else owns and never updates them, so after a call the element
+    ///          sits in a bucket its stored position no longer points back to.
+    /// @warning Every caller in the layout drawer passes a position that nothing writes to
+    ///          the backing container afterwards, so the vertex is refiled but never moved.
+    ///          Writing the position here would change every layout the program produces.
+    void moveElementToBucketForPosition(const T& element, double newPosition) {
         const size_t currentBucketIndex = findCurrentBucketForElement(element);
         const size_t newBucketIndex = findBucketIndexForPosition(newPosition);
-        if (currentBucketIndex != newBucketIndex) {
-            m_buckets[currentBucketIndex].erase(element);
-            m_buckets[newBucketIndex].emplace(element);
-        }
-        updatePosition(element, newPosition);
+        if (currentBucketIndex == newBucketIndex) return;
+        m_buckets[currentBucketIndex].erase(element);
+        m_buckets[newBucketIndex].emplace(element);
     }
 
     /// @brief Collects elements from the buckets covered by the query.
@@ -115,38 +119,24 @@ private:
 
     /// @brief Reads the stored position for an element.
     double findCurrentPositionForElement(const T& element) const {
+        const auto index = static_cast<LocationContainerIndex>(element);
         if constexpr (std::is_pointer_v<LocationContainer>) {
-            return m_locationContainer->operator[]((LocationContainerIndex) element);
-        }
-        if constexpr (utils::is_reference_wrapper_v<LocationContainer>) {
-            return m_locationContainer.get()[(LocationContainerIndex) element];
-        }
-        if constexpr (std::is_lvalue_reference_v<LocationContainer>) {
-            return m_locationContainer[(LocationContainerIndex) element];
+            return (*m_locationContainer)[index];
+        } else if constexpr (utils::is_reference_wrapper_v<LocationContainer>) {
+            return m_locationContainer.get()[index];
+        } else if constexpr (std::is_lvalue_reference_v<LocationContainer>) {
+            return m_locationContainer[index];
+        } else {
+            static_assert(
+                utils::always_false_v<LocationContainer>,
+                "LocationContainer has to be a pointer, a reference_wrapper or an lvalue reference"
+            );
         }
     }
 
     /// @brief Returns the bucket corresponding to an element's stored position.
     size_t findCurrentBucketForElement(const T& element) const {
         return findBucketIndexForPosition(findCurrentPositionForElement(element));
-    }
-
-    /// @brief Writes the position back into the backing container.
-    /// @warning The third branch tests `LocationContainerIndex` where the read path tests
-    ///          `LocationContainer`. For the one instantiation in use - an lvalue reference to the
-    ///          position wrapper, indexed by `size_t` - no branch is taken and nothing is written;
-    ///          the solver writes the position itself. Correcting the condition would add a second
-    ///          write and change the layout.
-    void updatePosition(const T& element, double newPosition) {
-        if constexpr (std::is_pointer_v<LocationContainer>) {
-            (m_locationContainer->operator[]((LocationContainerIndex) element)) = newPosition;
-        }
-        if constexpr (utils::is_reference_wrapper_v<LocationContainer>) {
-            (m_locationContainer.get()[(LocationContainerIndex) element]) = newPosition;
-        }
-        if constexpr (std::is_lvalue_reference_v<LocationContainerIndex>) {
-            m_locationContainer[(LocationContainerIndex) element] = newPosition;
-        }
     }
 
     const double m_low;

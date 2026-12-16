@@ -1142,12 +1142,12 @@ void LayoutDrawer::moveVerticeFromXOptBasedOnNoise(
     if (xOptNoisy > xOpt) {
         for (size_t i=0; i<n; ++i) {
             uint32_t vIndex = XOptToOptNoisy[i];
-            xPositionsBucketified.moveElementToNewPosition(vIndex, xOptNoisy + absPushDistances[i]);
+            xPositionsBucketified.moveElementToBucketForPosition(vIndex, xOptNoisy + absPushDistances[i]);
         }
     } else {
         for (size_t i=0; i<n; ++i) {
             uint32_t vIndex = XOptToOptNoisy[i];
-            xPositionsBucketified.moveElementToNewPosition(vIndex, xOptNoisy - absPushDistances[i]);
+            xPositionsBucketified.moveElementToBucketForPosition(vIndex, xOptNoisy - absPushDistances[i]);
         }
     }
 }
@@ -1199,7 +1199,7 @@ void LayoutDrawer::moveAllVerticesInXRangeToNewXRange(
 
     for (size_t i=0; i<n; ++i) {
         uint32_t vIndex = verticesInXRangeIndicesRef[i];
-        xPositionsBucketified.moveElementToNewPosition(vIndex, newXRangeBorder + pushDistances[i]);
+        xPositionsBucketified.moveElementToBucketForPosition(vIndex, newXRangeBorder + pushDistances[i]);
     }
 }
 

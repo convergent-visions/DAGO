@@ -80,13 +80,20 @@ struct is_reference_wrapper<std::reference_wrapper<R>> : std::true_type {};
 template <typename T>
 constexpr bool is_reference_wrapper_v = is_reference_wrapper<T>::value;
 
-/// @brief Tells whether an explicit cast takes a `T` to an `R`.
+/// @brief Always false, but only once `T` is known, so it can fail an `if constexpr` branch.
+template <typename T>
+struct always_false : std::false_type {};
+
+template <typename T>
+constexpr bool always_false_v = always_false<T>::value;
+
+/// @brief Tells whether a `static_cast` takes a `T` to an `R`.
 template <typename T, typename R, typename = void>
 struct is_first_type_convertible_to_second : std::false_type {};
 
 template <typename T, typename R>
 struct is_first_type_convertible_to_second<T, R, std::void_t<
-    decltype((R) std::declval<T&>())
+    decltype(static_cast<R>(std::declval<T&>()))
 >> : std::true_type {};
 
 template <typename T, typename R>
