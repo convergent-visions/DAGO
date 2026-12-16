@@ -228,6 +228,30 @@ private:
         std::optional<int64_t> optNativeColour = std::nullopt
     );
 
+    /// @brief Renders the vertices of every non empty level, for the debug log.
+    /// @param graphForNewColoursPtr When given, each vertex is followed by its colour
+    ///        in that graph; when null, only the indices are listed.
+    static std::string describeVerticesPerLevel(
+        ArrayOfArraysInterface<uint32_t>& verticesPerLevel,
+        const ColouredGraph* graphForNewColoursPtr
+    );
+
+    /// @brief Copies the colour vector into the graph for every vertex still in the container.
+    static void writeColoursIntoGraph(
+        ColouredGraph& graph,
+        ArrayOfArraysInterface<uint32_t>& verticesPerLevel,
+        const std::vector<uint32_t>& vertexColours
+    );
+
+    /// @brief Narrows the vertex and disputable edge containers down to one colour.
+    /// @details Highlighting is on only while the two containers are built, and is off
+    ///          again by the time the result is returned.
+    static std::pair<ArrayOfArrays<uint32_t>, ArrayOfArrays<Edge>> findContainersForColour(
+        ColouredGraph& graph, uint32_t colour,
+        ArrayOfArraysInterface<uint32_t>& verticesPerLevel,
+        ArrayOfArraysInterface<Edge>& disputableEdgesPerLevel
+    );
+
     // This one calls applyInitialGreedyColouring so it cannot be static either. 
     void buildColourHierarchyRecursivelyRootedAtColour(
         ColouredGraph& graph,

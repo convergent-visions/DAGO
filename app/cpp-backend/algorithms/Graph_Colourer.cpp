@@ -12,6 +12,26 @@ static std::string logGraphIdFragment(const std::optional<std::string>& optLogGr
 }
 
 
+/// @brief Keeps a single colour highlighted for as long as the guard lives.
+/// @details Highlighting was turned off by hand at each exit before, which an
+///          exception thrown in between would have skipped.
+class ColourHighlightScope {
+public:
+    ColourHighlightScope(data_structures::ColouredGraph& graph, uint32_t colour) : m_graph{graph} {
+        m_graph.highlightColour(colour);
+    }
+    ~ColourHighlightScope() { m_graph.disableColourHighlighting(); }
+
+    ColourHighlightScope(const ColourHighlightScope&) = delete;
+    ColourHighlightScope& operator=(const ColourHighlightScope&) = delete;
+    ColourHighlightScope(ColourHighlightScope&&) = delete;
+    ColourHighlightScope& operator=(ColourHighlightScope&&) = delete;
+
+private:
+    data_structures::ColouredGraph& m_graph;
+};
+
+
 GraphColourer::ColourHierarchyNode& GraphColourer::ColourHierarchyNode::operator=(
     GraphColourer::ColourHierarchyNode&& otherColourHierarchyNode
 ) {
@@ -657,6 +677,62 @@ std::pair<uint32_t, uint32_t> GraphColourer::applyGreedyColouring(
 }
 
 
+std::string GraphColourer::describeVerticesPerLevel(
+    ArrayOfArraysInterface<uint32_t>& verticesPerLevel,
+    const ColouredGraph* graphForNewColoursPtr
+) {
+    const size_t levelCount = verticesPerLevel.getNumberOfNestedArrays();
+    std::string description;
+    for (size_t level = 0; level < levelCount; ++level) {
+        auto levelVertices = verticesPerLevel.getNestedArrayView(level);
+        if (levelVertices.size() == 0) continue;
+        description += "Level " + std::to_string(level) + ": ";
+        for (const uint32_t vIndex : levelVertices) {
+            description += std::to_string(vIndex);
+            if (graphForNewColoursPtr != nullptr) {
+                description +=
+                    " (new: " + std::to_string(graphForNewColoursPtr->getVertexColour(vIndex)) + ")";
+            }
+            description += " ";
+        }
+        description += "\n";
+    }
+    return description;
+}
+
+
+void GraphColourer::writeColoursIntoGraph(
+    ColouredGraph& graph,
+    ArrayOfArraysInterface<uint32_t>& verticesPerLevel,
+    const std::vector<uint32_t>& vertexColours
+) {
+    const size_t levelCount = verticesPerLevel.getNumberOfNestedArrays();
+    for (size_t level = 0; level < levelCount; ++level) {
+        auto levelVertices = verticesPerLevel.getNestedArrayView(level);
+        const size_t levelSize = levelVertices.size();
+        for (size_t i = 0; i < levelSize; ++i) {
+            const uint32_t vIndex = levelVertices[i];
+            graph.setVertexColour(vIndex, vertexColours[vIndex]);
+        }
+    }
+}
+
+
+std::pair<ArrayOfArrays<uint32_t>, ArrayOfArrays<Edge>> GraphColourer::findContainersForColour(
+    ColouredGraph& graph, uint32_t colour,
+    ArrayOfArraysInterface<uint32_t>& verticesPerLevel,
+    ArrayOfArraysInterface<Edge>& disputableEdgesPerLevel
+) {
+    const ColourHighlightScope highlight{graph, colour};
+    return {
+        graph_preprocessing::findEnabledVerticesFromErodingContainer(verticesPerLevel, graph),
+        graph_preprocessing::findEnabledDisputableEdgesFromErodingContainer(
+            disputableEdgesPerLevel, graph
+        )
+    };
+}
+
+
 void GraphColourer::buildColourHierarchyRecursivelyRootedAtColour(
     ColouredGraph& graph, 
     const AlgorithmParams& algorithmParams, 
@@ -667,130 +743,78 @@ void GraphColourer::buildColourHierarchyRecursivelyRootedAtColour(
     uint32_t leftRecursionLevels,
     ColourAcquireFunctionT&& colourAcquireFunction
 ) {
-
-    uint32_t rootColour = colourHierarchyRoot.colour;
-    logging::log_trace(
-        "Building colour hierarchy recursively rooted at colour " 
-        + std::to_string(rootColour) + " for graph"
-        + logGraphIdFragment(m_optLogGraphId)
-        + "..." 
-    );
-
-    uint32_t n = verticesPerLevel.getNumberOfNestedArrays();
-    if (logging::isLoggingEnabled(Severity::debug)) {
-        std::string verticesPerLevelStr;
-        for (uint32_t i=0; i<n; ++i) {
-            auto viewCI = verticesPerLevel.getNestedArrayView(i);
-            if (viewCI.size() == 0) continue;
-            verticesPerLevelStr += "Level " + std::to_string(i) + ": ";
-            for (uint32_t vIndex : viewCI) {
-                verticesPerLevelStr += std::to_string(vIndex) + " ";
-            }
-            verticesPerLevelStr += "\n";
-        }
-        logging::log_debug(
+    const uint32_t rootColour = colourHierarchyRoot.colour;
+    logging::log_trace([this, rootColour] {
+        return
+            "Building colour hierarchy recursively rooted at colour " 
+            + std::to_string(rootColour) + " for graph"
+            + logGraphIdFragment(m_optLogGraphId)
+            + "...";
+    });
+    logging::log_debug([this, rootColour, &verticesPerLevel] {
+        return
             "Vertices for colour " 
             + std::to_string(rootColour) + " for graph"
             + logGraphIdFragment(m_optLogGraphId)
-            + " at the start for recursive colour hierarchy creation at that point are as follows: \n" +
-            verticesPerLevelStr 
+            + " at the start for recursive colour hierarchy creation at that point are as follows: \n"
+            + describeVerticesPerLevel(verticesPerLevel, nullptr);
+    });
+
+    uint32_t minC = 0;
+    uint32_t maxC = 0;
+    {
+        const ColourHighlightScope highlight{graph, rootColour};
+        const auto [startingLevelValid, startingLevel] = determineTheStartingLevel(
+            algorithmParams, verticesPerLevel, disputableEdgesPerLevel
+        );
+        logging::log_trace([this, rootColour, startingLevelValid, startingLevel] {
+            return
+                "Starting level for colour "
+                + std::to_string(rootColour) + " for graph"
+                + logGraphIdFragment(m_optLogGraphId)
+                + " is startingLevel = " + std::to_string(startingLevel) + 
+                (startingLevelValid ? " (valid)" : " (invalid)") + ".";
+        });
+        if (!startingLevelValid) return;
+
+        std::tie(minC, maxC) = applyGreedyColouring(
+            graph, algorithmParams, verticesPerLevel, 
+            startingLevel, vertexColours, 
+            std::forward<ColourAcquireFunctionT>(colourAcquireFunction), 
+            rootColour
         );
     }
 
-    graph.highlightColour(rootColour);
-    auto [startingLevelValid, startingLevel] = determineTheStartingLevel(
-        algorithmParams, verticesPerLevel, disputableEdgesPerLevel
-    );
-    logging::log_trace(
-        "Starting level for colour "
-        + std::to_string(rootColour) + " for graph"
-        + logGraphIdFragment(m_optLogGraphId)
-        + " is startingLevel = " + std::to_string(startingLevel) + 
-        (startingLevelValid ? " (valid)" : " (invalid)") + "." 
-    );
-    if (!startingLevelValid) {
-        graph.disableColourHighlighting();
-        return;
-    }
-    uint32_t minC, maxC;
-    
-
-    std::tie(minC, maxC) = applyGreedyColouring(
-        graph, algorithmParams, verticesPerLevel, 
-        startingLevel, vertexColours, 
-        std::forward<ColourAcquireFunctionT>(colourAcquireFunction), 
-        rootColour
-    );
-    graph.disableColourHighlighting();
-
-    n = verticesPerLevel.getNumberOfNestedArrays();
-    for (size_t i=0; i<n; ++i) {
-        auto arrayAtI = verticesPerLevel.getNestedArrayView(i);
-        uint32_t m = arrayAtI.size();
-        for (size_t j=0; j<m; ++j) {
-            uint32_t vIndex = arrayAtI[j];
-            graph.setVertexColour(vIndex, vertexColours[vIndex]);
-        }
-    }
-
-    n = verticesPerLevel.getNumberOfNestedArrays();
-    if (logging::isLoggingEnabled(Severity::debug)) {
-        std::string verticesPerLevelAfterRecolouring;
-        for (uint32_t i=0; i<n; ++i) {
-            auto viewCI = verticesPerLevel.getNestedArrayView(i);
-            if (viewCI.size() == 0) continue;
-            verticesPerLevelAfterRecolouring += "Level " + std::to_string(i) + ": ";
-            for (uint32_t vIndex : viewCI) {
-                verticesPerLevelAfterRecolouring += std::to_string(vIndex) + " (new: " + std::to_string(graph.getVertexColour(vIndex)) + ") " ;
-            }
-            verticesPerLevelAfterRecolouring += "\n";
-        }
-        logging::log_debug(
+    writeColoursIntoGraph(graph, verticesPerLevel, vertexColours);
+    logging::log_debug([this, rootColour, &verticesPerLevel, &graph] {
+        return
             "Vertices for colour " 
             + std::to_string(rootColour) + " for graph"
             + logGraphIdFragment(m_optLogGraphId)
-            + " after recolouring have been recoloured as follows: \n" +
-            verticesPerLevelAfterRecolouring 
-        );
-    }
+            + " after recolouring have been recoloured as follows: \n"
+            + describeVerticesPerLevel(verticesPerLevel, &graph);
+    });
 
-    size_t numberOfNewColoursM1 = maxC - minC;
-    uint32_t c = minC;
-    for (uint32_t i=0; i<=numberOfNewColoursM1; ++i) {
-        colourHierarchyRoot.addChild(c++);
+    const size_t firstChildIndex = colourHierarchyRoot.childrenPtrs.size();
+    for (uint32_t colour = minC; colour <= maxC; ++colour) {
+        colourHierarchyRoot.addChild(colour);
     }
-    if (c-1 != maxC) {
-        throw std::runtime_error{
-            "Graph Colourer error: min colour is not equal to max colour after incrementing in the loop"
-        };
-    }
-
 
     if (--leftRecursionLevels == 0) return;
-    c = minC;
-    for (uint32_t i=0; i<=numberOfNewColoursM1; ++i) {
-        graph.highlightColour(c);
-        ArrayOfArrays<uint32_t> verticesPerLevelInC =
-            graph_preprocessing::findEnabledVerticesFromErodingContainer(
-                verticesPerLevel, graph
-            );
-        ArrayOfArrays<Edge> disputableEdgesPerLevelInC =
-            graph_preprocessing::findEnabledDisputableEdgesFromErodingContainer(
-                disputableEdgesPerLevel, graph
-            );
-        graph.disableColourHighlighting();
+    for (uint32_t colour = minC; colour <= maxC; ++colour) {
+        auto [verticesPerLevelInC, disputableEdgesPerLevelInC] = findContainersForColour(
+            graph, colour, verticesPerLevel, disputableEdgesPerLevel
+        );
         buildColourHierarchyRecursivelyRootedAtColour(
             graph, 
             algorithmParams, 
             verticesPerLevelInC, 
             disputableEdgesPerLevelInC,
-            *colourHierarchyRoot.childrenPtrs[i], 
+            *colourHierarchyRoot.childrenPtrs[firstChildIndex + (colour - minC)], 
             vertexColours, 
             leftRecursionLevels,
             std::forward<ColourAcquireFunctionT>(colourAcquireFunction)
         );
-        ++c;
-
     }
 }
 
