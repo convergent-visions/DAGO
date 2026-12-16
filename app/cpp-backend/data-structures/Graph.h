@@ -42,7 +42,6 @@ public:
     const Vertex& getVertex(uint32_t vIndex) const override {return m_V[vIndex];}
     Vertex& getVertex(uint32_t vIndex) override {return m_V[vIndex];}
     const std::vector<uint32_t>& getRootList() const override {return m_rootList;}
-    const std::vector<uint32_t>& getLeavesList() const override {return m_leavesList;}
 
     void setLevelForVertex(uint32_t vIndex, int level) override {m_V[vIndex].level = level;}
 
@@ -57,7 +56,6 @@ public:
 protected:
 
     void createRootsList();
-    void createLeavesList();
 
     const VertexAdjSet& NAsVertexAdjSet(uint32_t vIndex) const override {return m_E[vIndex];}
     VertexAdjSet& NAsVertexAdjSet(uint32_t vIndex) override {return m_E[vIndex];}
@@ -70,7 +68,6 @@ protected:
     AdjList m_ER; ///< Incoming adjacency.
     bool m_isDirected;
     mutable std::vector<uint32_t> m_rootList;
-    mutable std::vector<uint32_t> m_leavesList;
 
 }; 
 

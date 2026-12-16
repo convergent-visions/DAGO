@@ -144,7 +144,6 @@ public:
     virtual const Vertex& getVertex(uint32_t vIndex) const = 0;
     virtual Vertex& getVertex(uint32_t vIndex) = 0;
     virtual const std::vector<uint32_t>& getRootList() const  = 0;
-    virtual const std::vector<uint32_t>& getLeavesList() const = 0;
 
     virtual void setLevelForVertex(uint32_t vIndex, int level) = 0;
 

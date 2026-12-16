@@ -72,7 +72,6 @@ public:
     const Vertex& getVertex(uint32_t vIndex) const override {return m_graphView->getVertex(vIndex);}
     Vertex& getVertex(uint32_t vIndex) override {return m_graphView->getVertex(vIndex);}
     const std::vector<uint32_t>& getRootList() const override {recomputeRootsIfNeeded(); return m_graphView->getRootList();}
-    const std::vector<uint32_t>& getLeavesList() const override {return m_graphView->getLeavesList();}
 
     bool shouldSkipVertex(uint32_t vIndex) const override {return m_disabledFlags[vIndex];}
     bool shouldSkipVertex(const Vertex& v) const override {return m_disabledFlags[v.index];}
@@ -129,7 +128,6 @@ public:
 protected: 
 
     void recomputeRootsIfNeeded() const;
-    void recomputeLeavesIfNeeded() const;
 
     struct GraphView : public std::variant<Graph*, std::shared_ptr<Graph>> {
         using BaseClass = std::variant<Graph*, std::shared_ptr<Graph>>;

@@ -30,7 +30,6 @@ Graph::Graph(uint32_t vertexCount, const ArgEdgeList& edgeList, bool isDirected)
     } 
     if (!m_isDirected) return;
     createRootsList();
-    createLeavesList();
 }
 
 
@@ -64,7 +63,6 @@ Graph::Graph(uint32_t vertexCount, const ArgAdjList& adjList, bool isDirected) :
     }
     if (!m_isDirected) return;
     createRootsList();
-    createLeavesList();
 }
 
 
@@ -118,16 +116,5 @@ void Graph::createRootsList() {
 }
 
 
-void Graph::createLeavesList() {
-    m_leavesList.clear();
-    size_t leavesCount = 0;
-    for (size_t u=0; u<m_V.size(); ++u) {
-        if (m_ER[u].empty()) ++leavesCount;
-    }
-    m_leavesList.reserve(leavesCount);
-    for (size_t u=0; u<m_V.size(); ++u) {
-        if (m_E[u].empty()) m_leavesList.emplace_back(u);
-    }
-}
 
 }
