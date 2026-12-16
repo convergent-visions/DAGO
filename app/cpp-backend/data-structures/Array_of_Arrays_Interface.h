@@ -11,11 +11,6 @@ namespace data_structures {
  
 using size_t = std::size_t;
 
-// forward declaration of ArrayOfArraysView to avoid circular dependencies
-
-template <typename T>
-class ArrayOfArraysView;
-
 /// @brief Exposes fixed-capacity groups stored in a contiguous buffer.
 /// @details Each group has an offset and a live size. The derived type controls
 /// the lifetime of the buffer and metadata.
@@ -195,10 +190,6 @@ public:
         }
         (*m_arraysOfTsSizes)[arrIndex] = arrNewSize;
     }
-
-    // Returns a view class, which does not own its data.
-    // For more details see `ArrayOfArraysView<T>` class.
-    ArrayOfArraysView<T> getArrayOfArraysView();
 
     // A pure virtual destructor that is fully implemented. This is why C++ is beautiful.
     virtual ~ArrayOfArraysInterface() = 0;

@@ -8,7 +8,6 @@
 
 #include "../data-structures/Coloured_Graph.h"
 #include "../data-structures/Array_of_Arrays.h"
-#include "../data-structures/Array_of_Arrays_View.h"
 #include "../graph-preprocessing/edge_and_vertex_processing_functions.h"
 #include "../utils/traits.h"
 
@@ -21,8 +20,6 @@ template <typename T>
 using ArrayOfArraysInterface = data_structures::ArrayOfArraysInterface<T>;
 template <typename T>
 using ArrayOfArrays = data_structures::ArrayOfArrays<T>;
-template <typename T>
-using ArrayOfArraysView = data_structures::ArrayOfArraysView<T>;
 template <typename T>
 using NestedArrayView = typename ArrayOfArraysInterface<T>::NestedArrayView;
 using Edge = std::pair<uint32_t, uint32_t>;
