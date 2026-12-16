@@ -161,7 +161,7 @@ std::vector<CartesianCoords> LayoutDrawer::findLayoutForGraph(
     for (const auto& firstLevelColourNodePtr : rootColourNode.childrenPtrs) {
         if (firstLevelColourNodePtr->verticesOfColour.empty()) continue;
         ArrayOfArrays<uint32_t> verticesPerLevelForColour = graph_preprocessing::findVerticesPerLevels(
-            firstLevelColourNodePtr->verticesOfColour, graph, true
+            firstLevelColourNodePtr->verticesOfColour, graph
         );
 
         // if (verticesPerLevelForColour.getSizeOfArr(0) != 1) {
@@ -669,7 +669,7 @@ void LayoutDrawer::drawNestedColourSubgraphs(const std::vector<uint32_t>& colour
             auto Nrcr = graph.NR(childColourRootIndex);
 
             ArrayOfArrays<uint32_t> verticesPerLevelForNestedColour = graph_preprocessing::findVerticesPerLevels(
-                childNodePtr->verticesOfColour, graph, true
+                childNodePtr->verticesOfColour, graph
             );
             findLayoutForColouredSubgraph(
                 verticesPerLevelForNestedColour, {colourRootXPostion, standarizedH}, 
