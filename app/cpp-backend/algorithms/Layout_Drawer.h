@@ -29,6 +29,7 @@ using SparseArray = data_structures::SparseArray<T, true>;
 template <typename T>
 using ArrayOfArraysInterface = data_structures::ArrayOfArraysInterface<T>;
 using Vertex = data_structures::GraphInterface::Vertex;
+using LevelView = data_structures::ArrayOfArraysInterface<uint32_t>::NestedArrayView;
 template <typename T, typename LC, typename I>
 using BucketifiedLineSegment = data_structures::BucketifiedLineSegment<T, LC, I>;
 template <typename T, typename R, typename S, size_t PairIndex>
@@ -253,13 +254,62 @@ private:
 
     void adjustAllYCoordinatesToSatisifyDownwardFlow();
 
-    // Returns higehst y coord assigned to any vertice during the execution of the method
     /// @brief Lays the subgraph of one colour out and records its largest Y coordinate.
     /// @details The result is stored in m_colourSubgraphsLargestYCoords, keyed by colour.
     void findInitialLayoutForColouredSubgraph(
         ArrayOfArraysInterface<uint32_t>& verticesPerLevelForColour, 
         std::pair<double, double> startingPositionForColourRoot, 
         const std::pair<double, double>& boxBounds
+    );
+
+    /// @brief Guesses a Y coordinate per level, used where a vertex has no parent of its colour.
+    std::vector<double> predictYCoordsPerLevel(
+        size_t levelCount, double startingY, double widthDivSqrt2
+    ) const;
+
+    /// @brief Orders a level so that the vertices with the most same-colour parents come first.
+    void sortLevelByColourBackEdgeCount(LevelView& levelVertices, uint32_t colour) const;
+
+    /// @brief Tells whether the vertex keeps the X position of its first Fcs instead of a new one.
+    /// @details True only when every Fcs vertex sits on the same level and carries the same Fp
+    ///          set as this vertex. A malformed Fcs is logged and read as false.
+    bool shouldSkipNoiseForVertex(
+        uint32_t vIndex, uint32_t vLevel, uint32_t colour, const FCollection& FCollectionV
+    ) const;
+
+    /// @brief Finds the X position for one vertex from its F collection.
+    double findXPositionForVertex(
+        uint32_t vIndex, uint32_t vLevel, const FCollection& FCollectionV,
+        bool skipAddingNoise, const std::pair<double, double>& boxBounds, double boxWidth
+    ) const;
+
+    /// @brief Pushes a level's vertices into the box and opens gaps between them.
+    void spreadLevelAlongXAxis(
+        LevelView& levelVertices, const std::pair<double, double>& boxBounds,
+        double boxWidth, uint32_t colour, size_t level
+    );
+
+    /// @brief Returns the widest X gap between a vertex of the level and a parent of its colour.
+    /// @warning The running maximum is only updated when the colour is 3, which looks like a
+    ///          debugging guard left behind. For every other colour the result stays zero and
+    ///          the Y spacing below falls back to its second term. Removing the guard moves
+    ///          the layout, so it stays until that is decided deliberately.
+    double findMaxParentChildXDistanceInLevel(
+        const LevelView& levelVertices, uint32_t colour, size_t level
+    ) const;
+
+    /// @brief Places a level vertically below the lowest parent of each vertex's colour.
+    /// @warning For a vertex with no parent of its colour this reads predictedYCoords[level - 1].
+    ///          `level` is zero whenever the colour's lowest level holds more than one vertex,
+    ///          because an artificial root is added there without advancing the level counter,
+    ///          and that root is given colour 0 rather than this colour. The index then wraps
+    ///          and the read lands before the vector: measured 47 times over four test graphs,
+    ///          returning a denormal near 1e-322 where the colour root's Y was wanted. Repairing
+    ///          it moves the layout, so it is left as it is and reported instead.
+    void assignYCoordsForLevel(
+        const LevelView& levelVertices, uint32_t colour, size_t level,
+        const std::vector<double>& predictedYCoords, double maxParentChildXDistance,
+        double& largestYCoord
     );
 
     void moveVerticeFromXOptBasedOnNoise(

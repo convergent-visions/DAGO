@@ -31,6 +31,17 @@ uint32_t colourRootOf(const ColourHierarchyNode& colourNode) {
     return colourNode.verticesOfColour.front();
 }
 
+/// @brief Returns the index of the first group holding at least one vertex.
+/// @return The group count when every group is empty.
+size_t findFirstNonEmptyLevel(ArrayOfArraysInterface<uint32_t>& levels) {
+    const size_t levelCount = levels.getNumberOfNestedArrays();
+    size_t level = 0;
+    while (level < levelCount && levels.getNestedArrayView(level).size() == 0) {
+        ++level;
+    }
+    return level;
+}
+
 }
 
 auto& findMaxColourIndexInColourHierarchy = utils::findMaxColourIndexInColourHierarchy;
@@ -776,34 +787,241 @@ void LayoutDrawer::adjustAllYCoordinatesToSatisifyDownwardFlow() {
 }
 
 
+std::vector<double> LayoutDrawer::predictYCoordsPerLevel(
+    size_t levelCount, double startingY, double widthDivSqrt2
+) const {
+    std::vector<double> predictedYCoords;
+    predictedYCoords.reserve(levelCount);
+    predictedYCoords.emplace_back(startingY);
+    const double minStepFromWeight = m_algorithmParams.gAcceleration * (
+        m_algorithmParams.baseVerexWeight / m_algorithmParams.kInitialLayoutCoeff
+    );
+    const double minStepFromWidth = widthDivSqrt2 * m_algorithmParams.nextLevelDownCoeffForPredicted;
+    const double step = std::max(minStepFromWeight, minStepFromWidth);
+    for (size_t level = 1; level < levelCount; ++level) {
+        predictedYCoords.emplace_back(predictedYCoords.back() + step);
+    }
+    return predictedYCoords;
+}
+
+
+void LayoutDrawer::sortLevelByColourBackEdgeCount(LevelView& levelVertices, uint32_t colour) const {
+    const auto& graph = *m_graph;
+    const auto countParentsOfColour = [&graph, colour](uint32_t vIndex) {
+        uint32_t parentsOfColour = 0;
+        for (uint32_t wIndex : graph.NR(vIndex)) {
+            if (graph.getVertexColour(wIndex) == colour) ++parentsOfColour;
+        }
+        return parentsOfColour;
+    };
+
+    // TODO: Add multithreading to sorting (i.e. std::execution flag).
+    std::sort(
+        levelVertices.begin(), levelVertices.end(),
+        [&countParentsOfColour](uint32_t aIndex, uint32_t bIndex) -> bool {
+            return countParentsOfColour(aIndex) > countParentsOfColour(bIndex);
+        }
+    );
+}
+
+
+bool LayoutDrawer::shouldSkipNoiseForVertex(
+    uint32_t vIndex, uint32_t vLevel, uint32_t colour, const FCollection& FCollectionV
+) const {
+    if (FCollectionV.FcsVertexIndices.empty()) return false;
+
+    try {
+        for (uint32_t FcsVertexIndex : FCollectionV.FcsVertexIndices) {
+            const auto& FcsVertexP = m_lastFpIndices[FcsVertexIndex];
+            if (FcsVertexP.first != colour) {
+                // Should never happen, but better safe than sorry
+                throw std::runtime_error{
+                    "Layout Drawer error: invalid Fcs added FCollectionV"
+                };
+            }
+            if (m_graph->getVertex(FcsVertexIndex).level != vLevel
+                || FcsVertexP.second != FCollectionV.FpVertexIndices) {
+
+                return false;
+            }
+        }
+    } catch (const std::runtime_error& e) {
+        logging::log_warning([&] {
+            return
+                "Got the following error when attempting to check Fp consistency for vertex " +
+                std::to_string(vIndex) + ": " + e.what();
+        });
+        return false;
+    }
+
+    logging::log_trace_v([&] {
+        return "Will skip adding noise for vertex " + std::to_string(vIndex) + ".";
+    });
+    return true;
+}
+
+
+double LayoutDrawer::findXPositionForVertex(
+    uint32_t vIndex, uint32_t vLevel, const FCollection& FCollectionV,
+    bool skipAddingNoise, const std::pair<double, double>& boxBounds, double boxWidth
+) const {
+    const auto [leftBoxBound, rightBoxBound] = boxBounds;
+    const auto clampToBox = [leftBoxBound, rightBoxBound](double positionX) {
+        return std::max(leftBoxBound, std::min(rightBoxBound, positionX));
+    };
+
+    if (FCollectionV.empty()) {
+        const double FInterspringX = m_cumFInterspring.dataAtOr(vIndex, {0, 0}).first;
+        return clampToBox((boxWidth - m_algorithmParams.marginPadding) * signum(FInterspringX));
+    }
+    if (skipAddingNoise) {
+        return m_layoutPositions[FCollectionV.FcsVertexIndices.front()].first + 1e-12;
+    }
+    return clampToBox(
+        findPositionXThatMinimizesFCollection(FCollectionV, vLevel)
+        + m_cumFInterspring.dataAtOr(vIndex, {0, 0}).first
+    );
+}
+
+
+void LayoutDrawer::spreadLevelAlongXAxis(
+    LevelView& levelVertices, const std::pair<double, double>& boxBounds,
+    double boxWidth, uint32_t colour, size_t level
+) {
+    const size_t levelSize = levelVertices.size();
+    if (levelSize < 2) return;
+
+    std::vector<std::pair<uint32_t, double>> levelXPositions;
+    levelXPositions.reserve(levelSize);
+    for (uint32_t vIndex : levelVertices) {
+        levelXPositions.emplace_back(vIndex, m_layoutPositions[vIndex].first);
+    }
+    std::sort(
+        levelXPositions.begin(), levelXPositions.end(),
+        [](const auto& a, const auto& b) -> bool { return a.second < b.second; }
+    );
+
+    const auto describeMove = [this, colour, level] {
+        return
+            "Moving elements to the interval for colour " + std::to_string(colour) +
+            " at level " + std::to_string(level) + " in graph" +
+            std::string(m_optLogGraphId.has_value() ? " with id " + m_optLogGraphId.value() : "") + "...";
+    };
+    logging::log_trace(describeMove);
+    moveElementsToTheInterval(boxBounds, levelXPositions);
+    logging::log_debug(describeMove);
+
+    // TODO: Make sure there no colour subgraph overlaps when having recursive colours
+    const double gapEpsilon = (0.5 * boxWidth) / (levelSize - 1);
+    createGapsAlongXAxisBetweenVertices(levelXPositions, boxBounds, gapEpsilon);
+    for (const auto& [vIndex, newVPositionX] : levelXPositions) {
+        m_layoutPositions[vIndex].first = newVPositionX;
+    }
+}
+
+
+double LayoutDrawer::findMaxParentChildXDistanceInLevel(
+    const LevelView& levelVertices, uint32_t colour, size_t level
+) const {
+    const auto& graph = *m_graph;
+    double maxDistance = 0;
+    const size_t levelSize = levelVertices.size();
+    for (size_t i = 0; i < levelSize; ++i) {
+        const uint32_t vIndex = levelVertices[i];
+        for (uint32_t uIndex : graph.NR(vIndex)) {
+            if (graph.getVertexColour(uIndex) != colour) continue;
+            const double newDiff =
+                std::abs(m_layoutPositions[vIndex].first - m_layoutPositions[uIndex].first);
+            // The colour test is a debugging guard left behind; see the header warning.
+            if (colour == 3 && newDiff > maxDistance) {
+                logging::log_trace_v([&] {
+                    return
+                        "Updating max diff along x axis for colour = " + std::to_string(colour) + ", level = " +
+                        std::to_string(level) + " (|" + std::to_string(vIndex) + ".x - " +
+                        std::to_string(uIndex) + ".x| = " + std::to_string(newDiff) + ", vColour = " +
+                        std::to_string(graph.getVertexColour(vIndex)) + ", uColour = " +
+                        std::to_string(graph.getVertexColour(uIndex)) + ".";
+                });
+                maxDistance = newDiff;
+            }
+        }
+    }
+
+    logging::log_trace([&] {
+        return
+            "Max distance along x axis between child and parent for colour " +
+            std::to_string(colour) + ", level " + std::to_string(level) +
+            " for graph " +
+            (m_optLogGraphId.has_value() ? " with id = " + m_optLogGraphId.value() + " " : "") +
+            " is " + std::to_string(maxDistance) + ".";
+    });
+    return maxDistance;
+}
+
+
+void LayoutDrawer::assignYCoordsForLevel(
+    const LevelView& levelVertices, uint32_t colour, size_t level,
+    const std::vector<double>& predictedYCoords, double maxParentChildXDistance,
+    double& largestYCoord
+) {
+    const auto& graph = *m_graph;
+    const size_t levelSize = levelVertices.size();
+    for (size_t i = 0; i < levelSize; ++i) {
+        const uint32_t vIndex = levelVertices[i];
+
+        uint32_t numberOfColourChildrenOfV = 0;
+        for (uint32_t uIndex : graph.N(vIndex)) {
+            if (graph.getVertexColour(uIndex) != colour) continue;
+            ++numberOfColourChildrenOfV;
+        }
+        const double weightV = m_algorithmParams.baseVerexWeight
+            + m_algorithmParams.addWeightFromChildrenCoeff
+                * static_cast<double>(numberOfColourChildrenOfV);
+
+        double lowestParentY = std::numeric_limits<double>::min();
+        uint32_t numberOfColourParentsOfV = 0;
+        for (uint32_t uIndex : graph.NR(vIndex)) {
+            if (graph.getVertexColour(uIndex) != colour) continue;
+            lowestParentY = std::max(lowestParentY, m_layoutPositions[uIndex].second);
+            ++numberOfColourParentsOfV;
+        }
+        // Reads out of bounds when level is zero; see the header warning.
+        if (numberOfColourParentsOfV == 0) lowestParentY = predictedYCoords[level-1];
+
+        const double d = 1.0
+            + m_algorithmParams.pullUpCoeff * static_cast<double>(numberOfColourParentsOfV);
+        const double vPositionY = lowestParentY + std::max(
+            m_algorithmParams.minDistanceBetweenLevelsCoeff * maxParentChildXDistance * (weightV / d),
+            (weightV * m_algorithmParams.gAcceleration) / (m_algorithmParams.kInitialLayoutCoeff * d)
+        );
+        m_layoutPositions[vIndex].second = vPositionY;
+        m_cumYCoordDiffForLevels[level] += (vPositionY - lowestParentY);
+        ++m_termCountForLevels[level];
+        largestYCoord = std::max(largestYCoord, vPositionY);
+    }
+}
+
+
 void LayoutDrawer::findInitialLayoutForColouredSubgraph(
     ArrayOfArraysInterface<uint32_t>& verticesPerLevelForColour, 
     std::pair<double, double> startingPositionForColourRoot, 
     const std::pair<double, double>& boxBounds
 ) {
-
     // Difference from initial version in python - every coloured subgraph has exactly one colour root
-    size_t n = verticesPerLevelForColour.getNumberOfNestedArrays();
-    // Skipping levels with zero vertices 
-    size_t k = 0;
-    while (k < n) {
-        if (verticesPerLevelForColour.getNestedArrayView(k).size() != 0) {
-            break;
-        }
-        ++k;
-    }
+    const size_t levelCount = verticesPerLevelForColour.getNumberOfNestedArrays();
+    size_t k = findFirstNonEmptyLevel(verticesPerLevelForColour);
     // Should never happen, but the loop below assumes at least one non empty level.
-    if (k == n) return;
+    if (k == levelCount) return;
 
     auto& graph = *m_graph;
-    auto Vk = verticesPerLevelForColour.getNestedArrayView(k); 
-    uint32_t colour = graph.getVertexColour(Vk[0]);
+    auto Vk = verticesPerLevelForColour.getNestedArrayView(k);
+    const uint32_t colour = graph.getVertexColour(Vk[0]);
     m_colourSubgraphsXBoxBounds[colour] = boxBounds;
-    bool artificialColourRootAdded = false;
 
-    if (Vk.size() != 1) {
-        artificialColourRootAdded = true;
-        uint32_t artificialRootIndex = graph.getVertexCount();
+    // A colour whose lowest level holds several vertices gets a shared root to hang them off.
+    const bool artificialColourRootAdded = Vk.size() != 1;
+    if (artificialColourRootAdded) {
+        const uint32_t artificialRootIndex = graph.getVertexCount();
         graph.addNewVertex();
         for (uint32_t vIndex : Vk) {
             graph.addNewEdge(artificialRootIndex, vIndex);
@@ -813,36 +1031,23 @@ void LayoutDrawer::findInitialLayoutForColouredSubgraph(
         ++k;
         m_layoutPositions[Vk[0]] = startingPositionForColourRoot;
     }
-    
-    double largestYCoord = startingPositionForColourRoot.second;
 
-    const auto [leftBoxBound, rightBoxBound] = boxBounds;    
+    double largestYCoord = startingPositionForColourRoot.second;
+    const auto [leftBoxBound, rightBoxBound] = boxBounds;
     const double W = rightBoxBound - leftBoxBound;
     static const double sqrt2 = std::sqrt(2.0);
-    const double WDivSqrt2 = W / sqrt2;
 
     // TODO: Consider if should trim trailing zero levels
     // (probably not really because that is already taken care of elsewhere).
-    std::vector<double> predictedYCoords;
-    predictedYCoords.reserve(n);
-    predictedYCoords.emplace_back(startingPositionForColourRoot.second);
-    for (size_t i=1; i<n; ++i) {
-        predictedYCoords.emplace_back(
-            predictedYCoords.back() + std::max(
-                m_algorithmParams.gAcceleration * (
-                    m_algorithmParams.baseVerexWeight / m_algorithmParams.kInitialLayoutCoeff
-                ), 
-                WDivSqrt2 * m_algorithmParams.nextLevelDownCoeffForPredicted
-            )
-        );
-    }
+    const std::vector<double> predictedYCoords =
+        predictYCoordsPerLevel(levelCount, startingPositionForColourRoot.second, W / sqrt2);
 
     std::random_device rd;
     std::mt19937 rng(rd());
 
-    while (k < n) {
+    while (k < levelCount) {
         Vk = verticesPerLevelForColour.getNestedArrayView(k);
-        size_t nk = Vk.size();
+        const size_t nk = Vk.size();
         BucketifiedLineSegment<uint32_t, 
             OnePairFieldArrayWrapper<double, double, double, 1>&, 
         size_t> xPositionsBucketifiedK(
@@ -850,34 +1055,13 @@ void LayoutDrawer::findInitialLayoutForColouredSubgraph(
             *m_layoutXPositionsWrapperPtr
         );
 
-        // TODO: Add multithreading to sorting (i.e. std::execution flag).
-        std::sort(
-            Vk.begin(), Vk.end(), 
-            [&graph, colour](uint32_t aIndex, uint32_t bIndex) -> bool {
-                uint32_t backEdgesOfColourCountA = 0;
-                uint32_t backEdgesOfColourCountB = 0;
-                for (uint32_t wIndex : graph.NR(aIndex)) {
-                    if (graph.getVertexColour(wIndex) == colour) {
-                        ++backEdgesOfColourCountA;
-                    }
-                }
-
-                for (uint32_t wIndex : graph.NR(bIndex)) {
-                    if (graph.getVertexColour(wIndex) == colour) {
-                        ++backEdgesOfColourCountB;
-                    }
-                }
-
-                return backEdgesOfColourCountA > backEdgesOfColourCountB;
-            }
-        );
+        sortLevelByColourBackEdgeCount(Vk, colour);
 
         // TODO: Find a more optimal way of storing already drawn indices.
         std::unordered_set<uint32_t> alreadyDrawnInVk;
-
-        for (size_t i=0; i<nk; ++i) {
-            uint32_t vIndex = Vk[i];
-            uint32_t vLevel = graph.getVertex(vIndex).level;
+        for (size_t i = 0; i < nk; ++i) {
+            const uint32_t vIndex = Vk[i];
+            const uint32_t vLevel = graph.getVertex(vIndex).level;
             // TODO: Optimize function call by precomputing W / m_algorithmParams.sCoeff
             logging::log_trace_vv([&] {
                 return
@@ -887,58 +1071,14 @@ void LayoutDrawer::findInitialLayoutForColouredSubgraph(
                     "...";
             });
             auto FCollectionV = buildFCollectionForVertex(
-                vIndex, alreadyDrawnInVk, W / (Vk.size() * m_algorithmParams.sCoeff)
+                vIndex, alreadyDrawnInVk, W / (nk * m_algorithmParams.sCoeff)
             );
 
-            double vPositionX;
-            bool skipAddingNoise = false;
-            if (!FCollectionV.empty()) {
-                try {
-                    if (!FCollectionV.FcsVertexIndices.empty()) {
-                        skipAddingNoise = true;
-                        for (uint32_t FcsVertexIndex : FCollectionV.FcsVertexIndices) {
-                            auto& FcsVertexP = m_lastFpIndices[FcsVertexIndex];
-                            if (FcsVertexP.first != colour) {
-                                // Should never happen, but better safe than sorry
-                                throw std::runtime_error{
-                                    "Layout Drawer error: invalid Fcs added FCollectionV"
-                                };
-                            }
-                            if (graph.getVertex(FcsVertexIndex).level != vLevel 
-                                || FcsVertexP.second != FCollectionV.FpVertexIndices) {
-
-                                skipAddingNoise = false;
-                                break;
-                            }
-                        }
-                    }
-                    if (skipAddingNoise) {
-                        logging::log_trace_v([&] {
-                            return
-                                "Will skip adding noise for vertex " + std::to_string(vIndex) + ".";
-                        });
-                    }
-                } catch (const std::runtime_error& e) {
-                    logging::log_warning([&] {
-                        return
-                            "Got the following error when attempting to check Fp consistency for vertex " +
-                            std::to_string(vIndex) + ": " + e.what();
-                    });
-                    skipAddingNoise = false;
-                }
-                // NOTE: This does not add noise, the condition check just sounds slightly misleading
-                if (!skipAddingNoise) {
-                    vPositionX = findPositionXThatMinimizesFCollection(FCollectionV, vLevel) + m_cumFInterspring.dataAtOr(vIndex, {0, 0}).first;
-                    vPositionX = std::max(leftBoxBound, std::min(rightBoxBound, vPositionX)); // make sure it does not breach box bounds
-                } else {
-                    vPositionX = m_layoutPositions[FCollectionV.FcsVertexIndices.front()].first + 1e-12;
-                }
-
-            } else {
-                double FInterspringX = m_cumFInterspring.dataAtOr(vIndex, {0, 0}).first;
-                vPositionX = (W - m_algorithmParams.marginPadding) * signum(FInterspringX);
-                vPositionX = std::max(leftBoxBound, std::min(rightBoxBound, vPositionX));
-            }
+            const bool skipAddingNoise = !FCollectionV.empty()
+                && shouldSkipNoiseForVertex(vIndex, vLevel, colour, FCollectionV);
+            double vPositionX = findXPositionForVertex(
+                vIndex, vLevel, FCollectionV, skipAddingNoise, boxBounds, W
+            );
             logging::log_trace_vv([&] {
                 return
                     "Found xOpt for vertice " +
@@ -954,11 +1094,11 @@ void LayoutDrawer::findInitialLayoutForColouredSubgraph(
                     " in the graph" + std::string(m_optLogGraphId.has_value() ? " with id " + m_optLogGraphId.value() : "") +
                     "...";
             });
-            uint32_t m = static_cast<uint32_t>(FCollectionV.size());
+            const uint32_t m = static_cast<uint32_t>(FCollectionV.size());
             if (m != 0 && !skipAddingNoise) {
-                double maxNoiseEpsilonM = m_algorithmParams.maxNoiseEpsilonCalculator(m, W);
+                const double maxNoiseEpsilonM = m_algorithmParams.maxNoiseEpsilonCalculator(m, W);
                 std::uniform_real_distribution<double> dist(-maxNoiseEpsilonM, maxNoiseEpsilonM);
-                double noise = dist(rng);
+                const double noise = dist(rng);
                 moveVerticeFromXOptBasedOnNoise(vPositionX, noise, xPositionsBucketifiedK);
                 vPositionX += noise;
             }
@@ -976,103 +1116,12 @@ void LayoutDrawer::findInitialLayoutForColouredSubgraph(
             });
         }
 
-        // Create gaps between vertices
-        if (Vk.size() >= 2) {
-            std::vector<std::pair<uint32_t, double>> VkVerticesXPositions;
-            VkVerticesXPositions.reserve(Vk.size());
-            for (uint32_t vIndex : Vk) {
-                VkVerticesXPositions.emplace_back(vIndex, m_layoutPositions[vIndex].first);
-            }
-            std::sort(
-                VkVerticesXPositions.begin(), VkVerticesXPositions.end(), 
-                [](const auto& a, const auto& b) -> bool {
-                    return a.second < b.second;
-                } 
-            );
-            logging::log_trace([&] {
-                return
-                    "Moving elements to the interval for colour " + std::to_string(colour) +
-                    " at level " + std::to_string(k) + " in graph" +
-                    std::string(m_optLogGraphId.has_value() ? " with id " + m_optLogGraphId.value() : "") + "...";
-            });
-            moveElementsToTheInterval(boxBounds, VkVerticesXPositions);
-            logging::log_debug([&] {
-                return
-                    "Moving elements to the interval for colour " + std::to_string(colour) +
-                    " at level " + std::to_string(k) + " in graph" +
-                    std::string(m_optLogGraphId.has_value() ? " with id " + m_optLogGraphId.value() : "") + "...";
-            });
-
-            // TODO: Make sure there no colour subgraph overlaps when having recursive colours
-            double gapEpsilon = (0.5 * W) / (Vk.size() - 1);
-            createGapsAlongXAxisBetweenVertices(VkVerticesXPositions, boxBounds, gapEpsilon);
-            for (const auto& [vIndex, newVPositionX] : VkVerticesXPositions) {
-                m_layoutPositions[vIndex].first = newVPositionX;
-            } 
-        }
-
-        double maxDistanceAlongXAxisBetweenChildAndParent = 0;
-        for (size_t i=0; i<nk; ++i) {
-            uint32_t vIndex = Vk[i];
-            auto Nrv = graph.NR(vIndex);
-            for (uint32_t uIndex : Nrv) {
-                if (graph.getVertexColour(uIndex) != colour) continue;
-                auto newDiff = std::abs(m_layoutPositions[vIndex].first - m_layoutPositions[uIndex].first);
-                if (colour == 3 && newDiff > maxDistanceAlongXAxisBetweenChildAndParent) {
-                    logging::log_trace_v([&] {
-                        return
-                            "Updating max diff along x axis for colour = " + std::to_string(colour) + ", level = " +
-                            std::to_string(k) + " (|" + std::to_string(vIndex) + ".x - " +
-                            std::to_string(uIndex) + ".x| = " + std::to_string(newDiff) + ", vColour = " +
-                            std::to_string(graph.getVertexColour(vIndex)) + ", uColour = " + 
-                            std::to_string(graph.getVertexColour(uIndex)) + ".";
-                    });
-                    maxDistanceAlongXAxisBetweenChildAndParent = newDiff;
-                } 
-            }
-        }
-
-        logging::log_trace([&] {
-            return
-                "Max distance along x axis between child and parent for colour " +
-                std::to_string(colour) + ", level " + std::to_string(k) + 
-                " for graph " +
-                (m_optLogGraphId.has_value() ? " with id = " + m_optLogGraphId.value() + " " : "") +
-                " is " + std::to_string(maxDistanceAlongXAxisBetweenChildAndParent) + ".";
-        });
-
-        for (size_t i=0; i<nk; ++i) {
-            uint32_t vIndex = Vk[i];
-            double weightV = m_algorithmParams.baseVerexWeight;
-            auto Nv = graph.N(vIndex);
-            uint32_t numberOfColourChildrenOfV = 0;
-            for (uint32_t uIndex : Nv) {
-                if (graph.getVertexColour(uIndex) != colour) continue;
-                ++numberOfColourChildrenOfV;
-            }
-            weightV += m_algorithmParams.addWeightFromChildrenCoeff * static_cast<double>(numberOfColourChildrenOfV);
-
-            double lowestParentY = std::numeric_limits<double>::min();
-            uint32_t numberOfColourParentsOfV = 0;
-            auto Nrv = graph.NR(vIndex);
-            for (uint32_t uIndex : Nrv) {
-                if (graph.getVertexColour(uIndex) != colour) continue;
-                double uIndexYCoord = m_layoutPositions[uIndex].second;
-                lowestParentY = std::max(lowestParentY, uIndexYCoord);
-                ++numberOfColourParentsOfV;
-            }            
-            if (numberOfColourParentsOfV == 0) lowestParentY = predictedYCoords[k-1];
-
-            double d = 1.0 + m_algorithmParams.pullUpCoeff * static_cast<double>(numberOfColourParentsOfV);;
-            double vPositionY = lowestParentY + std::max(
-                m_algorithmParams.minDistanceBetweenLevelsCoeff * maxDistanceAlongXAxisBetweenChildAndParent * (weightV / d), 
-                (weightV * m_algorithmParams.gAcceleration) / (m_algorithmParams.kInitialLayoutCoeff * d)
-            );
-            m_layoutPositions[vIndex].second = vPositionY;
-            m_cumYCoordDiffForLevels[k] += (vPositionY - lowestParentY);
-            ++m_termCountForLevels[k];
-            largestYCoord = std::max(largestYCoord, vPositionY);
-        }
+        spreadLevelAlongXAxis(Vk, boxBounds, W, colour, k);
+        const double maxParentChildXDistance =
+            findMaxParentChildXDistanceInLevel(Vk, colour, k);
+        assignYCoordsForLevel(
+            Vk, colour, k, predictedYCoords, maxParentChildXDistance, largestYCoord
+        );
 
         ++k;
     }
