@@ -80,26 +80,6 @@ const GraphInterface::Neighbourhood GraphInterface::NR(const Vertex& v) const {
 }
 
 
-std::ostream& operator<<(std::ostream& os, const GraphInterface& graph) {
-    os << "{\n";
-    for (size_t u=0; u<graph.getVertexCount(); ++u) {
-        if (shouldSkipVertex(graph, u)) {
-            std::cout << " {" << u << " disabled}\n";
-            continue;
-        }
-        auto uLevel = graph.getVertex(u).level;
-        os << " {" << u << ": level(u) = " << uLevel << ", N(u) = {";
-        const auto Nu = graph.N(u);
-        for (auto it=Nu.begin(); it!=Nu.end(); ) {
-            os << *it << ((++it == Nu.end()) ? "" : ", "); 
-        }
-        os << "}}\n";
-    }
-    os << "}";
-    return os;
-}
-
-
 const GraphInterface::VertexAdjSet& GraphInterface::NAsVertexAdjSet(uint32_t vIndex) const {
     return getUnderlyingGraphImpl().NAsVertexAdjSet(vIndex);
 }
@@ -111,23 +91,11 @@ GraphInterface::VertexAdjSet& GraphInterface::NAsVertexAdjSet(uint32_t vIndex) {
 
 
 const GraphInterface::VertexAdjSet& GraphInterface::NRAsVertexAdjSet(uint32_t vIndex) const {
-    auto nrvIndex = getUnderlyingGraphImpl().NRAsVertexAdjSet(vIndex);
-    // std::cout << "v = " << vIndex << ":\n";
-    // for (auto aIndex : nrvIndex) {
-        // std::cout << aIndex << " ";
-    // }
-    // std::cout << "\n";
     return getUnderlyingGraphImpl().NRAsVertexAdjSet(vIndex);
 }
 
 
 GraphInterface::VertexAdjSet& GraphInterface::NRAsVertexAdjSet(uint32_t vIndex) {
-    auto nrvIndex = getUnderlyingGraphImpl().NRAsVertexAdjSet(vIndex);
-    // std::cout << "v = " << vIndex << ":\n";
-    // for (auto aIndex : nrvIndex) {
-    //     std::cout << aIndex << " ";
-    // }
-    // std::cout << "\n";
     return getUnderlyingGraphImpl().NRAsVertexAdjSet(vIndex);
 }
 

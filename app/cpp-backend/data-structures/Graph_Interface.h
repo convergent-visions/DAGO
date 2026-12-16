@@ -4,7 +4,6 @@
 #include <cstdint>
 #include <vector>
 #include <unordered_set>
-#include <iostream>
 #include <iterator>
 #include <memory>
 
@@ -158,8 +157,6 @@ public:
     virtual bool shouldSkipVertex(uint32_t vIndex) const {return false;}
     virtual bool shouldSkipVertex(const Vertex& v) const {return false;}
 
-    friend std::ostream& operator<<(std::ostream& os, const GraphInterface& graph);
-
     virtual ~GraphInterface() = default;
 
 protected:
@@ -171,8 +168,6 @@ protected:
     virtual VertexAdjSet& NRAsVertexAdjSet(uint32_t vIndex);
 
 };
-
-std::ostream& operator<<(std::ostream& os, const GraphInterface& graph);
 
 // The function that checks if a vertice should be skipped due (e.g. due to being disabled).
 inline bool shouldSkipVertex(const GraphInterface& graph, uint32_t vIndex) {
