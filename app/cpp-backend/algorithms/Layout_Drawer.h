@@ -254,6 +254,22 @@ private:
 
     void adjustAllYCoordinatesToSatisifyDownwardFlow();
 
+    /// @brief Writes each vertex of the ordering along X, spaced evenly from the left bound.
+    /// @details The rank a vertex gets, counted from one, is recorded in orderOnLevel.
+    void placeLevelAlongXByRank(
+        const std::vector<std::pair<uint32_t, double>>& orderedLevel,
+        double leftBoxBound, double spacing, double yCoord,
+        SparseArray<uint32_t>& orderOnLevel
+    );
+
+    /// @brief Gives every vertex of the level the same Y coordinate.
+    void setLevelYCoord(LevelView& levelVertices, double yCoord);
+
+    /// @brief Returns the widest X gap between a vertex and a child sitting on childLevel.
+    double findMaxChildParentXDistanceAtLevel(
+        LevelView& levelVertices, int64_t childLevel, bool traceEveryComparison
+    ) const;
+
     /// @brief Numbers the colours for the interspring test, logging the result when asked.
     void constructPinkAndBlueIndices();
 
@@ -386,10 +402,28 @@ private:
     // );
 
     // TODO: Come up with a better way of drawing uncoloured vertices
+    /// @brief Draws the levels at and above the last one holding no coloured vertex.
+    /// @param lastUncolouredLevel The deepest level drawn; the walk goes upwards from there.
     void drawUncolouredPartOfGraph(
-        const ArrayOfArraysInterface<uint32_t>& verticesPerLevel, 
-        uint32_t kl, 
+        ArrayOfArraysInterface<uint32_t>& verticesPerLevel, 
+        size_t lastUncolouredLevel, 
         const std::pair<double, double>& boxBounds
+    );
+
+    /// @brief Draws the deepest uncoloured level, ordered by the colours its vertices point into.
+    /// @return The Y offset, as a positive depth, that the level settled at.
+    double drawDeepestUncolouredLevel(
+        LevelView& levelVertices, size_t lastUncolouredLevel,
+        double leftBoxBound, double spacing,
+        SparseArray<uint32_t>& orderOnLevel
+    );
+
+    /// @brief Draws one level above the deepest, ordered by where its children landed.
+    /// @return The Y offset for the level, the given depth plus this level's own step.
+    double drawUncolouredLevelAbove(
+        LevelView& levelVertices, int64_t level, size_t lastUncolouredLevel,
+        double leftBoxBound, double spacing, double depthSoFar,
+        SparseArray<uint32_t>& orderOnLevel
     );
 
     const AlgorithmParams m_algorithmParams;
