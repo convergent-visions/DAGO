@@ -10,7 +10,7 @@ from scipy import sparse
 
 try:
     from .colour_hierarchy_node import ColourHierarchyNode
-    from .pretend_matrix import PretendMatrix, PretendMatrixMode
+    from .computed_matrix import ComputedMatrix
     from .primitive_try_qap_solve import (
         primitive_try_qap_solve,
         primitve_try_qap_solve_with_borders_fixed,
@@ -18,7 +18,7 @@ try:
     from .stack import Stack
 except ImportError as e:
     from colour_hierarchy_node import ColourHierarchyNode
-    from pretend_matrix import PretendMatrix, PretendMatrixMode
+    from computed_matrix import ComputedMatrix
     from primitive_try_qap_solve import (
         primitive_try_qap_solve,
         primitve_try_qap_solve_with_borders_fixed,
@@ -95,7 +95,7 @@ def build_F_matrix(file: TextIOWrapper) -> Tuple[sparse.csr_matrix, int, int]:
 
 
 def write_biq_bin_source_path(
-    F_matrix: np.ndarray, D_matrix: PretendMatrix, biq_bin_source_filepath: str
+    F_matrix: np.ndarray, D_matrix: ComputedMatrix, biq_bin_source_filepath: str
 ) -> None:
     n = F_matrix.shape[0]
     assert n == F_matrix.shape[1]
@@ -103,21 +103,21 @@ def write_biq_bin_source_path(
     # QAP Problem variable remapping x_ik = x'_a, where a = (i-1)*n + k
 
     with open(biq_bin_source_filepath, "w") as biq_bin_file:
-        biq_bin_file.write(f"{n**2} {2*n}\n")
+        biq_bin_file.write(f"{n**2} {2 * n}\n")
         biq_bin_file.write("A\n")
         # Adding constraints: for each i: sum_{k=1}{n} x_ik = 1
         # i.e. only one facility per object
         for row in range(1, n + 1):
             column_offset = (row - 1) * n
             for j in range(1, n + 1):
-                biq_bin_file.write(f"{row} {column_offset+j} {1}\n")
+                biq_bin_file.write(f"{row} {column_offset + j} {1}\n")
 
         # Adding constraints: for each k: sum_{i=1}{k} x_ik = 1
         # i.e. only one object per facility
         for row in range(n + 1, 2 * n + 1):
             k = row - n
             for j in range(1, n + 1):
-                biq_bin_file.write(f"{row} {k + (j-1)*n} {1}\n")
+                biq_bin_file.write(f"{row} {k + (j - 1) * n} {1}\n")
 
         biq_bin_file.write("b\n")
         for row in range(1, 2 * n + 1):
@@ -134,7 +134,7 @@ def write_biq_bin_source_path(
                         if k == l:
                             continue
                         biq_bin_file.write(
-                            f"{i*n + k} {j*n + l} {int(F_matrix[i, j] * D_matrix[k, l])}\n"
+                            f"{i * n + k} {j * n + l} {int(F_matrix[i, j] * D_matrix[k, l])}\n"
                         )
 
         biq_bin_file.write("c\n")
@@ -170,11 +170,7 @@ def fill_colour_remapping_by_performing_qap(
                     child_j_colour = node.children_nodes[j].colour
                     F_for_subquestion[i, j] = F_matrix[child_i_colour, child_j_colour]
 
-            D_for_subquestion = PretendMatrix(
-                mode=PretendMatrixMode.DYNAMIC_CALCULATION,
-                size=(number_of_children, number_of_children),
-                dynamic_calculator=lambda i, j: abs(i - j),
-            )
+            D_for_subquestion = ComputedMatrix(lambda i, j: abs(i - j))
             R, successful = primitive_try_qap_solve(
                 F_for_subquestion, D_for_subquestion
             )
@@ -309,11 +305,7 @@ def fill_colour_remapping_by_performing_qap(
             F_for_subquestion = np.zeros(
                 (number_of_children + 2, number_of_children + 2)
             )
-            D_for_subquestion = PretendMatrix(
-                mode=PretendMatrixMode.DYNAMIC_CALCULATION,
-                size=(number_of_children + 2, number_of_children + 2),
-                dynamic_calculator=lambda i, j: abs(i - j),
-            )
+            D_for_subquestion = ComputedMatrix(lambda i, j: abs(i - j))
 
             for i in range(number_of_children):
                 a = node.children_nodes[i].colour
@@ -373,7 +365,9 @@ if __name__ == "__main__":
 
     console_stdout = sys.stdout
 
-    log_file_path = f"{os.path.dirname(os.path.abspath(__file__))}/python_logs/log_temp.txt"
+    log_file_path = (
+        f"{os.path.dirname(os.path.abspath(__file__))}/python_logs/log_temp.txt"
+    )
     if not os.path.exists(os.path.dirname(log_file_path)):
         os.makedirs(os.path.dirname(log_file_path))
 

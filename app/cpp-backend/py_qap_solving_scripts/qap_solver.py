@@ -8,7 +8,7 @@ from typing import List, Tuple
 import gurobipy as gurobi
 import numpy as np
 from colour_hierarchy_node import ColourHierarchyNode
-from pretend_matrix import PretendMatrix, PretendMatrixMode
+from computed_matrix import ComputedMatrix
 from scipy import sparse
 from stack import Stack
 
@@ -110,11 +110,7 @@ def fill_colour_remapping_by_performing_qap(
                     b = node.children_nodes[j].colour
                     F_for_subquestion[i, j] = F_matrix[a, b]
 
-            D_for_subquestion = PretendMatrix(
-                mode=PretendMatrixMode.DYNAMIC_CALCULATION,
-                size=(number_of_children, number_of_children),
-                dynamic_calculator=lambda i, j: abs(i - j),
-            )
+            D_for_subquestion = ComputedMatrix(lambda i, j: abs(i - j))
 
             model = gurobi.Model("QAP")
             x = model.addVars(
@@ -177,11 +173,7 @@ def fill_colour_remapping_by_performing_qap(
                     b = node.children_nodes[j].colour
                     F_for_subquestion[i, j] = F_matrix[a, b]
 
-            D_for_subquestion = PretendMatrix(
-                mode=PretendMatrixMode.DYNAMIC_CALCULATION,
-                size=(number_of_children + 2, number_of_children + 2),
-                dynamic_calculator=lambda i, j: abs(i - j),
-            )
+            D_for_subquestion = ComputedMatrix(lambda i, j: abs(i - j))
 
             g = node.parent
             p = node
@@ -217,12 +209,12 @@ def fill_colour_remapping_by_performing_qap(
                 name="x",
             )
 
-            C = PretendMatrix(
-                mode=PretendMatrixMode.DYNAMIC_CALCULATION,
-                size=(number_of_children + 2, number_of_children + 2),
-                dynamic_calculator=lambda x, k, n_=number_of_children: float("inf")
-                if ((x == n_ and k != 0) or (x == n_ + 1 and k != n_ + 1))
-                else 0,
+            C = ComputedMatrix(
+                lambda x, k, n_=number_of_children: (
+                    float("inf")
+                    if ((x == n_ and k != 0) or (x == n_ + 1 and k != n_ + 1))
+                    else 0
+                )
             )
 
             base_objective = gurobi.quicksum(

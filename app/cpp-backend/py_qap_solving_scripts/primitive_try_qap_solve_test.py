@@ -291,11 +291,7 @@ def test_primitive_try_qap_solve_all_connected():
         (1, 2, 2),
     ]
 
-    D_matrix = PretendMatrix(
-        mode=PretendMatrixMode.DYNAMIC_CALCULATION,
-        size=(n, n),
-        dynamic_calculator=lambda x, y: abs(x - y),
-    )
+    D_matrix = ComputedMatrix(lambda x, y: abs(x - y))
 
     F_matrix = np.zeros((7, 7))
     for i, j, value in F_matrix_non_zero_cells:
@@ -322,11 +318,7 @@ def test_primitive_try_qap_solve_some_connected():
         (3, 8, 1),
     ]
 
-    D_matrix = PretendMatrix(
-        mode=PretendMatrixMode.DYNAMIC_CALCULATION,
-        size=(n, n),
-        dynamic_calculator=lambda x, y: abs(x - y),
-    )
+    D_matrix = ComputedMatrix(lambda x, y: abs(x - y))
 
     F_matrix = np.zeros((n, n))
     for i, j, value in F_matrix_with_non_zero_cells:
@@ -355,11 +347,7 @@ def test_primitive_try_qap_solve_with_borders_fixed_all_connected():
         (2, 4, 3),
         (1, rb, 4),
     ]
-    D_matrix = PretendMatrix(
-        mode=PretendMatrixMode.DYNAMIC_CALCULATION,
-        size=(n + 2, n + 2),
-        dynamic_calculator=lambda x, y: abs(x - y),
-    )
+    D_matrix = ComputedMatrix(lambda x, y: abs(x - y))
 
     F_matrix = np.zeros((n + 2, n + 2))
     for i, j, value in F_matrix_with_non_zero_cells:

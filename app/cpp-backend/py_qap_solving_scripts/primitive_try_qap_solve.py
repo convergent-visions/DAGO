@@ -4,9 +4,9 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 import numpy as np
 
 try:
-    from .pretend_matrix import PretendMatrix, PretendMatrixMode
+    from .computed_matrix import ComputedMatrix
 except ImportError as e:
-    from pretend_matrix import PretendMatrix, PretendMatrixMode
+    from computed_matrix import ComputedMatrix
 
 
 class LinkedListElement:
@@ -226,7 +226,7 @@ def calculate_value_for_non_adjacent(
 # Does not use D_matrix, assumes that for each i, j, k: |i-j| > |i-k| => D[i, j] > D[i, k]
 # Returns tuple (remapping, was_successful)
 def primitive_try_qap_solve(
-    F_matrix: np.ndarray, D_matrix: PretendMatrix
+    F_matrix: np.ndarray, D_matrix: ComputedMatrix
 ) -> Tuple[Optional[List[int]], bool]:
     n = F_matrix.shape[0]
     non_zero_F_cells: List[Tuple[int, int, Number]] = []
@@ -362,7 +362,7 @@ def primitive_try_qap_solve(
 # Does not use D_matrix, assumes that for each i, j, k: |i-j| > |i-k| => D[i, j] > D[i, k]
 # Returns tuple (remapping, was_successful)
 def primitve_try_qap_solve_with_borders_fixed(
-    F_matrix: np.ndarray, D_matrix: PretendMatrix
+    F_matrix: np.ndarray, D_matrix: ComputedMatrix
 ) -> Tuple[Optional[List[int]], bool]:
     n = F_matrix.shape[0] - 2
     lb, rb = n, n + 1
@@ -393,8 +393,9 @@ def primitve_try_qap_solve_with_borders_fixed(
     for i, j, _ in non_zero_F_cells:
         pi = find_parent(i, parent_map=parent)
         pj = find_parent(j, parent_map=parent)
-        plb, prb = find_parent(lb, parent_map=parent), find_parent(
-            rb, parent_map=parent
+        plb, prb = (
+            find_parent(lb, parent_map=parent),
+            find_parent(rb, parent_map=parent),
         )
 
         if (pi == plb and pj == prb) or (pi == prb and pj == plb) or (pi == pj):
