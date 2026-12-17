@@ -5,6 +5,7 @@
 #include <mutex>
 #include <stdexcept>
 #include <iostream>
+#include <type_traits>
 #include <boost/log/sources/severity_logger.hpp>
 #include <boost/log/trivial.hpp>
 #include <boost/log/sinks/sync_frontend.hpp>
@@ -30,6 +31,7 @@ enum class layout_service_severity_level : uint8_t {
     fatal = 7
 };
 
+/// @brief Writes the severity label and returns the stream.
 inline std::ostream& operator<<(std::ostream& os, layout_service_severity_level layoutServiceSeverityLevel) {
     switch (layoutServiceSeverityLevel) {
         case layout_service_severity_level::trace_vv:
@@ -60,9 +62,8 @@ inline std::ostream& operator<<(std::ostream& os, layout_service_severity_level 
             throw std::runtime_error{
                 "Layout service severity level to str translation error: unknown severity level"
             };
-            
-        return os;
     }
+    return os;
 }
 
 layout_service_severity_level convertStrToTrivialSeverity(
@@ -106,6 +107,11 @@ public:
         return getInstanceAsPtr()->m_fileLoggingLevel;
     }
 
+    /// @brief Returns the lowest severity that any sink still accepts.
+    static layout_service_severity_level getMinimumLoggingLevel() {
+        return getInstanceAsPtr()->m_minimumLoggingLevel;
+    }
+
 private:
 
     friend void initLogging(
@@ -139,6 +145,7 @@ private:
 
     layout_service_severity_level m_consoleLoggingLevel;
     layout_service_severity_level m_fileLoggingLevel;
+    layout_service_severity_level m_minimumLoggingLevel;
 
     boost::shared_ptr<severity_logger_mt<layout_service_severity_level>> m_logger = nullptr;
     boost::shared_ptr<console_sink_t> m_consoleSink = nullptr;
@@ -153,36 +160,65 @@ inline layout_service_severity_level getFileLoggingLevel() {
     return BoostLogger::getFileLoggingLevel();
 }
 
-inline void log_trace_vv(const std::string& message) {
-    BOOST_LOG_SEV(*(BoostLogger::getBoostLoggerInstanceAsPtr()), layout_service_severity_level::trace_vv) << message;
+/// @brief Tells whether any sink would accept a record of the given severity.
+inline bool isLoggingEnabled(layout_service_severity_level severity) {
+    return severity >= BoostLogger::getMinimumLoggingLevel();
 }
 
-inline void log_trace_v(const std::string& message) {
-    BOOST_LOG_SEV(*(BoostLogger::getBoostLoggerInstanceAsPtr()), layout_service_severity_level::trace_v) << message;
+namespace detail {
+
+/// @brief Writes a record only when a sink accepts it; callable messages stay unevaluated otherwise.
+template <typename MessageT>
+inline void logWithSeverity(layout_service_severity_level severity, const MessageT& message) {
+    if (!isLoggingEnabled(severity)) return;
+    auto& logger = *(BoostLogger::getBoostLoggerInstanceAsPtr());
+    if constexpr (std::is_invocable_v<const MessageT&>) {
+        BOOST_LOG_SEV(logger, severity) << message();
+    } else {
+        BOOST_LOG_SEV(logger, severity) << message;
+    }
 }
 
-inline void log_trace(const std::string& message) {
-    BOOST_LOG_SEV(*(BoostLogger::getBoostLoggerInstanceAsPtr()), layout_service_severity_level::trace) << message;
 }
 
-inline void log_debug(const std::string& message) {
-    BOOST_LOG_SEV(*(BoostLogger::getBoostLoggerInstanceAsPtr()), layout_service_severity_level::debug) << message;
+template <typename MessageT>
+inline void log_trace_vv(const MessageT& message) {
+    detail::logWithSeverity(layout_service_severity_level::trace_vv, message);
 }
 
-inline void log_info(const std::string& message) {
-    BOOST_LOG_SEV(*(BoostLogger::getBoostLoggerInstanceAsPtr()), layout_service_severity_level::info) << message;
+template <typename MessageT>
+inline void log_trace_v(const MessageT& message) {
+    detail::logWithSeverity(layout_service_severity_level::trace_v, message);
 }
 
-inline void log_warning(const std::string& message) {
-    BOOST_LOG_SEV(*(BoostLogger::getBoostLoggerInstanceAsPtr()), layout_service_severity_level::warning) << message;
+template <typename MessageT>
+inline void log_trace(const MessageT& message) {
+    detail::logWithSeverity(layout_service_severity_level::trace, message);
 }
 
-inline void log_error(const std::string& message) {
-    BOOST_LOG_SEV(*(BoostLogger::getBoostLoggerInstanceAsPtr()), layout_service_severity_level::error) << message;
+template <typename MessageT>
+inline void log_debug(const MessageT& message) {
+    detail::logWithSeverity(layout_service_severity_level::debug, message);
 }
 
-inline void log_fatal(const std::string& message) {
-    BOOST_LOG_SEV(*(BoostLogger::getBoostLoggerInstanceAsPtr()), layout_service_severity_level::fatal) << message;
+template <typename MessageT>
+inline void log_info(const MessageT& message) {
+    detail::logWithSeverity(layout_service_severity_level::info, message);
+}
+
+template <typename MessageT>
+inline void log_warning(const MessageT& message) {
+    detail::logWithSeverity(layout_service_severity_level::warning, message);
+}
+
+template <typename MessageT>
+inline void log_error(const MessageT& message) {
+    detail::logWithSeverity(layout_service_severity_level::error, message);
+}
+
+template <typename MessageT>
+inline void log_fatal(const MessageT& message) {
+    detail::logWithSeverity(layout_service_severity_level::fatal, message);
 }
 
 }

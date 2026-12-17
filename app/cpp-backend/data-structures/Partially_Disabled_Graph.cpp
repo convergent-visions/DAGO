@@ -1,16 +1,6 @@
 #include "Partially_Disabled_Graph.h"
 
 #include <stdexcept>
-#include <deque>
-#include <unordered_set>
-
-#define _emplaceInQueue(_v, _q, _inQ) \
-    do { \
-        if (_inQ.find(_v) != _inQ.end()) { \ 
-            _inQ.emplace(_v); \
-            _q.emplace_back(_v); \ 
-        } \    
-    } while (false)    
 
 namespace data_structures {
 
@@ -18,15 +8,6 @@ bool PartiallyDisabledGraph::PartiallyDisabledNeighbourhoodView::shouldIgnoreAnd
     const PartiallyDisabledGraph::NeighbourhoodIterator& it
 ) const {
 
-    // if (auto castedOwner = dynamic_cast<const PartiallyDisabledGraph*>(m_owner);
-    //     castedOwner != nullptr) {
-
-    //     return castedOwner->m_disabledFlags[*it];
-    // } else {
-    //     throw std::runtime_error{
-    //         "Partially Disabled Neighbourhood View error: owner is not of type PartiallyDisabledGraph"
-    //     };
-    // }
     if (reachedEnd(it)) return false;
     return static_cast<const PartiallyDisabledGraph*>(m_owner)->m_disabledFlags[*it];
 }
@@ -43,7 +24,7 @@ PartiallyDisabledGraph::PartiallyDisabledGraph(Graph* graphPtr, GraphStoringPoli
             case GraphStoringPolicy::RAW_POINTER_NON_OWNING:
                 return graphPtr;
             case GraphStoringPolicy::SHARED_POINTER:
-                return std::move(std::shared_ptr<Graph>(graphPtr));
+                return std::shared_ptr<Graph>(graphPtr);
             default:
                 throw std::runtime_error{"PD Graph View error: Unknown storing policy value specified"};        
         return nullptr;
@@ -58,7 +39,6 @@ PartiallyDisabledGraph::PartiallyDisabledGraph(
 ) : PartiallyDisabledGraph{graphPtr, storingPolicy} {
     for (const auto v : verticesToDisable) {
         m_disabledFlags[v] = true;
-        // std::cout << "v: " << v << "\n"; 
     }
 }
 
@@ -74,11 +54,15 @@ PartiallyDisabledGraph::PartiallyDisabledGraph(GraphInterface& graph, GraphImplC
         if (pdGraphPtr != nullptr) {
 
             if (pdGraphPtr->getGraphStroingPolicy() == GraphStoringPolicy::RAW_POINTER_OWNING) {
-                Graph* graphImplPtr = &graph.getUnderlyingGraphImpl();
-                m_storingPolicy = GraphStoringPolicy::SHARED_POINTER;
+                Graph* graphImpl = &graph.getUnderlyingGraphImpl();
+                // Allocate the control block before taking over the existing raw ownership.
+                auto owner = std::make_shared<std::unique_ptr<Graph>>();
+                owner->reset(graphImpl);
+                const std::shared_ptr<Graph> sharedGraph(owner, graphImpl);
+                pdGraphPtr->m_graphView = GraphView(sharedGraph);
                 pdGraphPtr->m_storingPolicy = GraphStoringPolicy::SHARED_POINTER;
-                m_graphView = GraphView(std::shared_ptr<Graph>(graphImplPtr));
-                pdGraphPtr->m_graphView = GraphView(std::shared_ptr<Graph>(graphImplPtr));
+                m_graphView = GraphView(sharedGraph);
+                m_storingPolicy = GraphStoringPolicy::SHARED_POINTER;
             } else {
                 m_storingPolicy = pdGraphPtr->m_storingPolicy;
                 m_graphView = GraphView(pdGraphPtr->m_graphView);      
@@ -178,7 +162,7 @@ void PartiallyDisabledGraph::enableVertices(const std::vector<uint32_t>& vertice
 
 
 void PartiallyDisabledGraph::changeStateOfVertices(const std::vector<std::pair<uint32_t, bool>>& newVerticesState) {
-    for (const auto [v, newState] : newVerticesState) {
+    for (const auto& [v, newState] : newVerticesState) {
         m_disabledFlags[v] = newState;
     }
 }
@@ -191,143 +175,24 @@ PartiallyDisabledGraph::~PartiallyDisabledGraph() {
 }
 
 
+/// @brief Rebuilds the root list of the underlying graph from the enabled predecessors.
+/// @details Every call rescans all the vertices; nothing tracks whether that is needed.
 void PartiallyDisabledGraph::recomputeRootsIfNeeded() const {
-    // TODO: Try to fix the better implementation
     auto& rootList = const_cast<Graph&>(getUnderlyingGraphImpl()).m_rootList;
     rootList.clear();
-    uint32_t n = getVertexCount();
-    for (uint32_t uIndex=0; uIndex<n; ++uIndex) {
+    const uint32_t vertexCount = getVertexCount();
+    for (uint32_t uIndex = 0; uIndex < vertexCount; ++uIndex) {
         if (NR(uIndex).size() == 0) rootList.emplace_back(uIndex);
     }
-
-    return;
-
-    // #define _extractFront(_v, _q) (_v = _q.front(), _q.pop_front())
-    // std::deque<uint32_t> Q;
-    // std::unordered_set<uint32_t> vertexIndicesInQ;
-    // std::unordered_set<uint32_t> verticesToIgnoreIndices;
-    // auto& underlyingGraphImpl = const_cast<Graph&>(getUnderlyingGraphImpl());
-    // auto& rootList = underlyingGraphImpl.m_rootList;
-    // std::vector<uint32_t> enabledPredsOfVertex;
-
-    // for (auto it=rootList.begin(); it!=rootList.end(); ) {
-    //     uint32_t rIndex = *it;
-    //     bool rDisabled = m_disabledFlags[rIndex];
-    //     auto Nrr = NR(rIndex);
-    //     enabledPredsOfVertex.clear();
-    //     for (const auto pIndex : Nrr) {
-    //         enabledPredsOfVertex.emplace_back(pIndex);
-    //     }
-    //     if (!rDisabled && enabledPredsOfVertex.empty()) {
-    //         ++it;
-    //         verticesToIgnoreIndices.emplace(rIndex);
-    //         vertexIndicesInQ.emplace(rIndex);
-    //     } else if (!rDisabled) {
-    //         for (const auto pIndex : enabledPredsOfVertex) {
-    //             _emplaceInQueue(pIndex, Q, vertexIndicesInQ);
-    //         }
-    //         it = rootList.erase(it);
-    //     } else if (rDisabled) {
-    //         for (const auto pIndex : enabledPredsOfVertex) {
-    //             _emplaceInQueue(pIndex, Q, vertexIndicesInQ);
-    //         }
-    //         for (const auto sIndex : N(rIndex)) {
-    //             _emplaceInQueue(sIndex, Q, vertexIndicesInQ);
-    //         }
-    //         it = rootList.erase(it);
-    //     }
-    // }
-
-    // while (!Q.empty()) {
-    //     uint32_t uIndex;
-    //     _extractFront(uIndex, Q);
-    //     if (verticesToIgnoreIndices.find(uIndex) != verticesToIgnoreIndices.end()) continue;
-    //     verticesToIgnoreIndices.emplace(uIndex);
-    //     enabledPredsOfVertex.clear();
-    //     for (const auto pIndex : NR(uIndex)) {
-    //         enabledPredsOfVertex.emplace_back(pIndex);
-    //     }
-    //     if (enabledPredsOfVertex.empty()) {
-    //         rootList.emplace_back(uIndex);
-    //     } else {
-    //         for (const auto pIndex : enabledPredsOfVertex) {
-    //             _emplaceInQueue(pIndex, Q, vertexIndicesInQ);
-    //         }
-    //     }
-    // }
-    // #undef _extractFront
-}
-
-
-void PartiallyDisabledGraph::recomputeLeavesIfNeeded() const {
-    #define _extractFront(_v, _q) (_v = _q.front(), _q.pop_front())
-    std::deque<uint32_t> Q;
-    std::unordered_set<uint32_t> vertexIndicesInQ;
-    std::unordered_set<uint32_t> verticesToIgnoreIndices;
-    auto& underlyingGraphImpl = const_cast<Graph&>(getUnderlyingGraphImpl());
-    auto& leavesList = underlyingGraphImpl.m_leavesList;
-    std::vector<uint32_t> enabledSuccsOfVertex;
-    for (auto it=leavesList.begin(); it!=leavesList.end(); ) {
-        uint32_t lIndex = *it;
-        bool lDisabled = m_disabledFlags[lIndex];
-        enabledSuccsOfVertex.clear();
-        for (const auto sIndex : N(lIndex)) {
-            enabledSuccsOfVertex.emplace_back(sIndex);
-        }
-        if (!lDisabled && enabledSuccsOfVertex.empty()) {
-            ++it;
-            verticesToIgnoreIndices.emplace(lIndex);
-            vertexIndicesInQ.emplace(lIndex);
-        } else if (!lDisabled) {
-            for (const auto pIndex : enabledSuccsOfVertex) {
-                _emplaceInQueue(pIndex, Q, vertexIndicesInQ);
-            }
-            it = leavesList.erase(it);
-        } else if (lDisabled) {
-            for (const auto pIndex : enabledSuccsOfVertex) {
-                _emplaceInQueue(pIndex, Q, vertexIndicesInQ);
-            }
-            for (const auto pIndex : NR(lIndex)) {
-                _emplaceInQueue(pIndex, Q, vertexIndicesInQ);
-            }
-            it = leavesList.erase(it);
-        }
-    }
-
-    while (!Q.empty()) {
-        uint32_t uIndex;
-        _extractFront(uIndex, Q);
-        if (verticesToIgnoreIndices.find(uIndex) != verticesToIgnoreIndices.end()) continue;
-        verticesToIgnoreIndices.emplace(uIndex);
-        enabledSuccsOfVertex.clear();
-        for (const auto pIndex : N(uIndex)) {
-            enabledSuccsOfVertex.emplace_back(pIndex);
-        }
-        if (enabledSuccsOfVertex.empty()) {
-            leavesList.emplace_back(uIndex);
-        } else {
-            for (const auto pIndex : enabledSuccsOfVertex) {
-                _emplaceInQueue(pIndex, Q, vertexIndicesInQ);
-            }
-        }
-    }
-    #undef _extractFront
 }
 
 
 Graph* PartiallyDisabledGraph::GraphView::operator->() const {
-    return const_cast<GraphView*>(this)->operator->();
+    const auto& storage = static_cast<const BaseClass&>(*this);
+    if (const auto* borrowed = std::get_if<Graph*>(&storage)) {
+        return *borrowed;
+    }
+    return std::get<std::shared_ptr<Graph>>(storage).get();
 }
-
-
-// TODO: consider simplifying if such implementation proves inefficient
-Graph* PartiallyDisabledGraph::GraphView::operator->() {
-    BaseClass& thisRefAsBaseClass = static_cast<BaseClass&>(*this);
-    return (std::holds_alternative<Graph*>(thisRefAsBaseClass)) 
-        ? std::get<Graph*>(thisRefAsBaseClass)
-        : std::get<std::shared_ptr<Graph>>(thisRefAsBaseClass).get();
-}
-
-#undef _emplaceInQueue
 
 }

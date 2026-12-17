@@ -2,65 +2,61 @@
 
 #include <stdexcept>
 #include <deque>
-#include <tuple>
-#include <iostream>
+#include <utility>
 
 #include "../logging/boost_logging.hpp"
 
 namespace graph_preprocessing {
 
+/// @brief Assigns levels by processing ready vertices before deferred candidates.
 void assignLevelsInGraph(GraphInterface& graph) {
-    auto rootPointerList = graph.getRootList();
-    if (rootPointerList.empty()) {
+    const auto& roots = graph.getRootList();
+    if (roots.empty()) {
         throw std::runtime_error{"Assign levels error: graph must have at least one root"};
     }
 
-    std::deque<std::pair<uint32_t, int>> q;
-    std::deque<std::pair<uint32_t, int>> qPrim;
-    for (const auto root : rootPointerList) {
-        q.push_back({root, 0});
+    std::deque<std::pair<uint32_t, int>> ready;
+    std::deque<std::pair<uint32_t, int>> deferred;
+    for (const auto root : roots) {
+        ready.emplace_back(root, 0);
     }
 
     std::vector<bool> shouldInspect(graph.getVertexCount(), true);
-    int64_t remainingInspectionsCount = shouldInspect.size();
-    std::vector<uint32_t> liveIvCollection;
-    liveIvCollection.reserve(graph.getVertexCount());
-    for (size_t u=0; u<graph.getVertexCount(); ++u) {
-        liveIvCollection.emplace_back(graph.NR(u).size());
+    int64_t remainingInspections = shouldInspect.size();
+    std::vector<uint32_t> remainingPredecessors;
+    remainingPredecessors.reserve(graph.getVertexCount());
+    for (size_t index = 0; index < graph.getVertexCount(); ++index) {
+        remainingPredecessors.emplace_back(graph.NR(index).size());
     }
 
-    #define _extractFront(_q, _u, _uLevel) (std::tie(_u, _uLevel) = _q.front(), _q.pop_front())
-    while (!(q.empty() && qPrim.empty())) {
-        uint32_t u;
-        int uLevel;
-        if (!q.empty()) _extractFront(q, u, uLevel);
-        else {
-            _extractFront(qPrim, u, uLevel);
+    while (!ready.empty() || !deferred.empty()) {
+        const bool fromDeferred = ready.empty();
+        auto& pending = fromDeferred ? deferred : ready;
+        const auto [vertex, level] = pending.front();
+        pending.pop_front();
+        if (fromDeferred) {
             logging::log_warning(
-                "Taken out " + std::to_string(u) + ", level = " + std::to_string(uLevel) +
+                "Taken out " + std::to_string(vertex) + ", level = " + std::to_string(level) +
                 " from secondary (qPrim) queue when assigning levels."
             );
         }
 
-        if (shouldInspect[u]) {
-            shouldInspect[u] = false;
-            graph.setLevelForVertex(u, uLevel);
-            for (const auto v : graph.N(u)) {
-                // std::cout << u << " -> " << v << "\n";
-                if (--liveIvCollection[v] == 0) {
-                    q.push_back({v, uLevel+1});
+        if (shouldInspect[vertex]) {
+            shouldInspect[vertex] = false;
+            graph.setLevelForVertex(vertex, level);
+            for (const auto successor : graph.N(vertex)) {
+                if (--remainingPredecessors[successor] == 0) {
+                    ready.emplace_back(successor, level + 1);
                 } else {
-                    qPrim.push_back({v, uLevel+1});
+                    deferred.emplace_back(successor, level + 1);
                 }
             }
-            
         }
 
-        --remainingInspectionsCount;
-        if (remainingInspectionsCount == 0) break;
+        if (--remainingInspections == 0) {
+            break;
+        }
     }
-
-    #undef _extractFront
 }
 
 }

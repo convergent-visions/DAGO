@@ -5,180 +5,79 @@
 
 namespace data_structures {
 
-using size_t = std::size_t;
-
-// Derived from the interface class, this class manages its own memory.
-// See class `ArrayOfArraysInterface` for more details on what is the idea behind these classes.
+/// @brief An `ArrayOfArraysInterface` that owns the buffer and the metadata it exposes.
+/// @details The buffer is raw memory: elements are neither constructed nor destroyed, so `T`
+///          has to be trivially copyable. The object cannot be copied, only moved.
 template <typename T>
 class ArrayOfArrays : public ArrayOfArraysInterface<T> {
 
 public: 
 
-    using ArrayOfArraysInterface<T>::m_linearizedMemory;
-    using ArrayOfArraysInterface<T>::m_arraysOfTsSizes;
-    using ArrayOfArraysInterface<T>::m_memoryOffsets;
-    using ArrayOfArraysInterface<T>::m_maxSizesStorage;
-
-    using MaxSizesStorage = typename ArrayOfArraysInterface<T>::MaxSizesStorage;
-
-    enum class AddOrMaxSize : uint8_t {
-        ADD_SIZE = 0,
-        MAX_SIZE = 1
-    };
-
     // TODO: add constructors with std::vector<size_t>&& types to improve efficiency.
-    
-    ArrayOfArrays(const ArrayOfArrays<T>& otherArrayOfArrays) : ArrayOfArraysInterface<T>{} {
 
-        m_arraysOfTsSizes = new std::vector<size_t>(*otherArrayOfArrays.m_arraysOfTsSizes);
-        m_memoryOffsets = new std::vector<size_t>(*otherArrayOfArrays.m_memoryOffsets);
-        m_maxSizesStorage = new MaxSizesStorage(*otherArrayOfArrays.m_maxSizesStorage);    
-
-        size_t requiredSize = 0;
-        auto& arraysOfTsSizesRef = *m_arraysOfTsSizes;
-        if (!m_maxSizesStorage->allowsAddSizes()) {
-            requiredSize = std::accumulate(
-                arraysOfTsSizesRef.begin(), arraysOfTsSizesRef.end(), 0
-            );
-        } else {
-            size_t n = arraysOfTsSizesRef.size();
-            auto maxSizesStorageRef = *m_maxSizesStorage;;
-            for (size_t arrIndex=0; arrIndex<n; ++arrIndex) {
-                requiredSize += maxSizesStorageRef.checkMaxSizeForArray(arrIndex);
-            }
-        }
-        m_linearizedMemory = static_cast<T*>(malloc(requiredSize * sizeof(T)));
-    }
+    ArrayOfArrays(const ArrayOfArrays<T>&) = delete;
+    ArrayOfArrays<T>& operator=(const ArrayOfArrays<T>&) = delete;
+    ArrayOfArrays<T>& operator=(ArrayOfArrays<T>&&) = delete;
 
     ArrayOfArrays(ArrayOfArrays<T>&& otherArrayOfArrays) : ArrayOfArraysInterface<T>{} {
 
         m_arraysOfTsSizes = otherArrayOfArrays.m_arraysOfTsSizes;
         m_memoryOffsets = otherArrayOfArrays.m_memoryOffsets;
-        m_maxSizesStorage = otherArrayOfArrays.m_maxSizesStorage;
+        m_maxSizes = otherArrayOfArrays.m_maxSizes;
         m_linearizedMemory = otherArrayOfArrays.m_linearizedMemory;
         otherArrayOfArrays.setNullptrs();
     }
 
-    ArrayOfArrays(const std::vector<size_t>& arraysOfTsSizes) : ArrayOfArraysInterface<T>{arraysOfTsSizes} {
+    /// @brief Reserves `maxSizes[i]` slots for group `i`, of which the first `arraysOfTsSizes[i]`
+    ///        count as live.
+    /// @throws std::runtime_error if the two vectors differ in length or a starting size exceeds
+    ///         its maximum. The check runs before anything is allocated.
+    ArrayOfArrays(const std::vector<size_t>& arraysOfTsSizes, const std::vector<size_t>& maxSizes) :
+        ArrayOfArraysInterface<T>{validateSizes(arraysOfTsSizes, maxSizes), maxSizes} {
 
-        size_t requiredSize = std::accumulate(m_arraysOfTsSizes->begin(), m_arraysOfTsSizes->end(), 0);
+        const size_t requiredSize = std::accumulate(maxSizes.begin(), maxSizes.end(), size_t{0});
         m_linearizedMemory = static_cast<T*>(malloc(requiredSize * sizeof(T)));
         initializeMemoryOffsetsField();
     }
 
-    ArrayOfArrays(const std::vector<size_t>& arraysOfTsSizes, size_t s, AddOrMaxSize sType = AddOrMaxSize::ADD_SIZE) try :
-        ArrayOfArraysInterface<T>{arraysOfTsSizes} {
+    ~ArrayOfArrays() override {resetAndFreeMemory();}
 
-        delete m_maxSizesStorage;
-        size_t requiredSize;
-        auto& arraysOfTsSizesRef = *m_arraysOfTsSizes;
-        if (sType == AddOrMaxSize::MAX_SIZE) {
-            size_t n = arraysOfTsSizesRef.size();
-            for (size_t i=0; i<n; ++i) {
-                size_t startingSizeI = arraysOfTsSizesRef[i];
-                if (startingSizeI < s) {
-                    throw std::runtime_error{
-                        "Arrays Of Arrays error: starting size at " +
-                        std::to_string(i) + " exceeds universal max size"
-                    };
-                }
-            }
-            // TODO: see if no overflows occur.
-            // Sidenote: max value of std::size_t is 4 294 967 295.
-            // sqrt(4 294 967 295) ~= 65 500
-            requiredSize = s*arraysOfTsSizesRef.size();
-            m_maxSizesStorage = new MaxSizesStorage(s);
-        } else if (sType == AddOrMaxSize::ADD_SIZE) {
-            requiredSize = std::accumulate(
-                arraysOfTsSizesRef.begin(), 
-                arraysOfTsSizesRef.end(), 
-                s*arraysOfTsSizesRef.size()
-            );
-            std::vector<size_t> maxSizes = arraysOfTsSizesRef;
-            for (auto& maxSizeI : maxSizes) maxSizeI += s;
-            m_maxSizesStorage = new MaxSizesStorage{std::move(maxSizes)};
-        } else {
-            throw std::runtime_error{"Arrays Of Arrays error: unknown sType"};
-        }
+protected:
 
-        m_linearizedMemory = static_cast<T*>(malloc(requiredSize * sizeof(T)));
-        initializeMemoryOffsetsField();
-    } catch (const std::runtime_error& e) {
-        resetAndFreeMemory();
-        throw std::move(e);
-    }
+    using ArrayOfArraysInterface<T>::m_linearizedMemory;
+    using ArrayOfArraysInterface<T>::m_arraysOfTsSizes;
+    using ArrayOfArraysInterface<T>::m_memoryOffsets;
+    using ArrayOfArraysInterface<T>::m_maxSizes;
 
-    ArrayOfArrays(const std::vector<size_t>& arraysOfTsSizes, const std::vector<size_t>& maxSizes) try :
-        ArrayOfArraysInterface<T>{arraysOfTsSizes, maxSizes} {
+private:
 
-        auto& arraysOfTsSizesRef = *m_arraysOfTsSizes;
-        auto& maxSizesStorageRef = *m_maxSizesStorage;
-        if (arraysOfTsSizesRef.size() != maxSizes.size()) {
+    /// @brief Rejects mismatched or oversized starting sizes before the base class is built.
+    /// @details Returning the argument lets the caller run the check from the member initialiser
+    ///          list, so a rejected argument leaves nothing allocated behind.
+    static const std::vector<size_t>& validateSizes(
+        const std::vector<size_t>& arraysOfTsSizes, const std::vector<size_t>& maxSizes
+    ) {
+        if (arraysOfTsSizes.size() != maxSizes.size()) {
             throw std::runtime_error{
                 "Arrays Of Arrays error: size mismatch between arrays passed to constructor"
             };
         }
-        size_t requiredSize = 0;
-        for (size_t i=0; i<arraysOfTsSizesRef.size(); ++i) {
-            if (arraysOfTsSizesRef[i] > maxSizes[i]) {
+        for (size_t i = 0; i < arraysOfTsSizes.size(); ++i) {
+            if (arraysOfTsSizes[i] > maxSizes[i]) {
                 throw std::runtime_error{
                     "Arrays Of Arrays error: starting size at " +
                     std::to_string(i) + " exceeds its allowed max size"
                 };
             }
-            requiredSize += maxSizes[i];
         }
-
-        m_linearizedMemory = static_cast<T*>(malloc(requiredSize * sizeof(T)));
-        initializeMemoryOffsetsField();
-    } catch (const std::runtime_error& e) {
-        resetAndFreeMemory();
-        throw std::move(e);
+        return arraysOfTsSizes;
     }
-
-    ArrayOfArrays<T>& operator=(const ArrayOfArrays<T>& otherArrayOfArrays) {
-        if (this == otherArrayOfArrays) return *this;
-        resetAndFreeMemory();
-        m_arraysOfTsSizes = new std::vector<size_t>(otherArrayOfArrays.m_arraysOfTsSizes);
-        m_memoryOffsets = new std::vector<size_t>(otherArrayOfArrays.m_memoryOffsets);
-        m_maxSizesStorage = new MaxSizesStorage(otherArrayOfArrays.m_maxSizesStorage);
-        size_t requiredSize = 0;
-        auto& maxSizesStorageRef = *m_maxSizesStorage;
-        if (!maxSizesStorageRef.allowsAddSizes()) {
-            requiredSize = std::accumulate(
-                maxSizesStorageRef.begin(), maxSizesStorageRef.end(), 0
-            );
-        } else {
-            size_t n = m_arraysOfTsSizes->size();
-            for (size_t arrIndex=0; arrIndex<n; ++arrIndex) {
-                requiredSize += maxSizesStorageRef.checkMaxSizeForArray(arrIndex);
-            }
-        }
-        m_linearizedMemory = static_cast<T*>(malloc(requiredSize * sizeof(T)));
-        return *this;
-    }
-
-    ArrayOfArrays<T>& operator=(ArrayOfArrays<T>&& otherArrayOfArrays) {
-        if (this == otherArrayOfArrays) return *this;
-        resetAndFreeMemory();
-        m_arraysOfTsSizes = otherArrayOfArrays.m_arraysOfTsSizes;
-        m_memoryOffsets = otherArrayOfArrays.m_memoryOffsets;
-        m_maxSizesStorage = otherArrayOfArrays.m_maxSizesStorage;
-        otherArrayOfArrays.setNullptrs();
-        return *this;
-    }
-
-    virtual ~ArrayOfArrays() {resetAndFreeMemory();}
-
-private:
 
     void resetAndFreeMemory() {
-        // std::cout << "Reset and free memory call on " << this << "\n";
-        // std::cout << m_linearizedMemory << " " << m_arraysOfTsSizes << " " << m_memoryOffsets << " " << m_maxSizesStorage << "\n";
         free(m_linearizedMemory);
         delete m_arraysOfTsSizes;
         delete m_memoryOffsets;
-        delete m_maxSizesStorage;
+        delete m_maxSizes;
         setNullptrs();
     }
 
@@ -186,21 +85,19 @@ private:
         m_linearizedMemory = nullptr;
         m_arraysOfTsSizes = nullptr;
         m_memoryOffsets = nullptr;
-        m_maxSizesStorage = nullptr;
+        m_maxSizes = nullptr;
     }
 
+    /// @brief Lays the groups out back to back, each at the offset its capacity leaves.
     void initializeMemoryOffsetsField() {
-        auto& arraysOfTsSizesRef = *m_arraysOfTsSizes;
-        size_t n = arraysOfTsSizesRef.size();
-        bool addSizesAllowed = m_maxSizesStorage->allowsAddSizes();
+        const auto& maxSizes = *m_maxSizes;
+        const size_t n = maxSizes.size();
         m_memoryOffsets = new std::vector<size_t>(n, 0);
         auto& memoryOffsetsRef = *m_memoryOffsets;
-        for (size_t arrIndex=1; arrIndex<n; ++arrIndex) {
-            const size_t previousArrIndex = arrIndex-1;
-            memoryOffsetsRef[arrIndex] = memoryOffsetsRef[previousArrIndex] + (addSizesAllowed
-                ? m_maxSizesStorage->checkMaxSizeForArray(previousArrIndex)
-                : arraysOfTsSizesRef[previousArrIndex]
-            );
+        for (size_t arrIndex = 1; arrIndex < n; ++arrIndex) {
+            const size_t previousArrIndex = arrIndex - 1;
+            memoryOffsetsRef[arrIndex] =
+                memoryOffsetsRef[previousArrIndex] + maxSizes[previousArrIndex];
         }
     }
 

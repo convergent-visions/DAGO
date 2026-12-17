@@ -1,5 +1,6 @@
 #include "boost_logging.hpp"
 
+#include <algorithm>
 #include <boost/log/utility/setup/common_attributes.hpp>
 #include <boost/core/null_deleter.hpp>
 #include <boost/log/expressions.hpp>
@@ -45,7 +46,8 @@ BoostLogger::BoostLogger(
     const std::string& logFileDir,
     layout_service_severity_level consoleSeverityLevel, 
     layout_service_severity_level fileSeverityLevel
-) : m_consoleLoggingLevel{consoleSeverityLevel}, m_fileLoggingLevel{fileSeverityLevel} {
+) : m_consoleLoggingLevel{consoleSeverityLevel}, m_fileLoggingLevel{fileSeverityLevel},
+    m_minimumLoggingLevel{std::min(consoleSeverityLevel, fileSeverityLevel)} {
     
     constexpr size_t logFileRotationSize = 12 * 1024 * 1024; // 12 MB
 

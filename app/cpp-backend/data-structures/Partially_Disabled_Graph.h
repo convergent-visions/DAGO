@@ -38,7 +38,7 @@ public:
             BaseNeighbourhoodView{owner, N} {}
             
         PartiallyDisabledNeighbourhoodView(const GraphInterface* owner, const VertexAdjSet& N) : 
-            BaseNeighbourhoodView{owner, const_cast<VertexAdjSet&>(N)} {}
+            BaseNeighbourhoodView{owner, N} {}
 
     };
 
@@ -56,23 +56,20 @@ public:
     Graph& getUnderlyingGraphImpl() override;
     
     size_t getVertexCount() const override {return m_graphView->getVertexCount();} 
-    size_t getEdgeCount() const override {return m_graphView->getEdgeCount();}
-    bool isDirected() const override {return m_graphView->isDirected();}
 
     const Neighbourhood N(uint32_t vIndex) const override;
     Neighbourhood N(uint32_t vIndex) override;
     const Neighbourhood N(const Vertex& v) const override;
-    Neighbourhood N(const Vertex& v) override {return std::move(N(v.index));}
+    Neighbourhood N(const Vertex& v) override {return N(v.index);}
 
     const Neighbourhood NR(uint32_t vIndex) const override;
     Neighbourhood NR(uint32_t vIndex) override;
     const Neighbourhood NR(const Vertex& v) const override;
-    Neighbourhood NR(const Vertex& v) override {return std::move(NR(v.index));}
+    Neighbourhood NR(const Vertex& v) override {return NR(v.index);}
 
     const Vertex& getVertex(uint32_t vIndex) const override {return m_graphView->getVertex(vIndex);}
     Vertex& getVertex(uint32_t vIndex) override {return m_graphView->getVertex(vIndex);}
     const std::vector<uint32_t>& getRootList() const override {recomputeRootsIfNeeded(); return m_graphView->getRootList();}
-    const std::vector<uint32_t>& getLeavesList() const override {return m_graphView->getLeavesList();}
 
     bool shouldSkipVertex(uint32_t vIndex) const override {return m_disabledFlags[vIndex];}
     bool shouldSkipVertex(const Vertex& v) const override {return m_disabledFlags[v.index];}
@@ -129,7 +126,6 @@ public:
 protected: 
 
     void recomputeRootsIfNeeded() const;
-    void recomputeLeavesIfNeeded() const;
 
     struct GraphView : public std::variant<Graph*, std::shared_ptr<Graph>> {
         using BaseClass = std::variant<Graph*, std::shared_ptr<Graph>>;
@@ -137,15 +133,17 @@ protected:
         GraphView(const GraphView& otherGraphView) : BaseClass(static_cast<const BaseClass&>(otherGraphView)) {}
         GraphView(nullptr_t) : BaseClass{static_cast<Graph*>(nullptr)} {}
         GraphView(Graph* graph) : BaseClass{graph} {}
-        GraphView(std::shared_ptr<Graph> graph) : BaseClass{graph} {}
+        GraphView(std::shared_ptr<Graph> graph) : BaseClass{std::move(graph)} {}
 
         Graph* operator->() const;
-        Graph* operator->();
     };
 
-    GraphView m_graphView;
+    // Declared in the order the constructors initialise them, so that the written
+    // order is the real one: the null graph pointer is rejected while building
+    // m_disabledFlags, before m_graphView takes the pointer on.
     GraphStoringPolicy m_storingPolicy;
     std::vector<bool> m_disabledFlags;
+    GraphView m_graphView;
 
 };
 

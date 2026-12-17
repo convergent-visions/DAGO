@@ -1,12 +1,11 @@
 #include "algorithm_params_creation.hpp"
 
+#include <cmath>
 #include <random>
-#include <math.h>
+
+#include "../utils/signum.hpp"
 
 namespace algorithms {
-
-#define SIGNUM_EPS 1e-6
-#define _signum(_x) ((std::abs(_x) < SIGNUM_EPS) ? 0 : (_x > 0 ? 1 : -1))
 
 GraphColourer::AlgorithmParams createGraphColourerAlgParams(
     const GraphColourerTuningParams& params
@@ -74,7 +73,7 @@ LayoutDrawer::AlgorithmParams createLayoutDrawerAlgParams(
         return {
             w1XInterspring
                 * static_cast<double>(std::pow(b, w2XInterspring))
-                * _signum(-a),
+                * utils::signum(static_cast<double>(-a)),
 
             w1YInterspring
                 * static_cast<double>(std::pow(b, w2YInterspring))
@@ -82,7 +81,7 @@ LayoutDrawer::AlgorithmParams createLayoutDrawerAlgParams(
                 * static_cast<double>(
                     std::pow(std::abs(c), w4YInterspring)
                 )
-                * _signum(c)
+                * utils::signum(static_cast<double>(c))
         };
     };
     
@@ -114,9 +113,11 @@ LayoutDrawer::AlgorithmParams createLayoutDrawerAlgParams(
     };
 
     layoutAlgorithmParams.randomDeltaNoiseCoeffCalculator = [low=0.2, high=0.4]() -> double {
-        static std::random_device rd;
-        static std::mt19937 rng(rd());
-        static std::uniform_real_distribution<double> dist(low, high);
+        // Per thread, not per process: requests are served on their own threads and a
+        // shared mt19937 would be written by several of them at once.
+        thread_local std::random_device rd;
+        thread_local std::mt19937 rng(rd());
+        thread_local std::uniform_real_distribution<double> dist(low, high);
         return dist(rng);
     };
 
@@ -130,7 +131,9 @@ LayoutDrawer::AlgorithmParams createLayoutDrawerAlgParams(
     layoutAlgorithmParams.nestedColourChildPadding = params.nestedColourChildPadding;
     layoutAlgorithmParams.gAcceleration = 9.81;
     layoutAlgorithmParams.baseVerexWeight = 1.0;
-    // layoutAlgorithmParams.addWeightFromChildrenCoeff = 0.04;
+    // Zero, and nothing else ever sets it, so a vertex's weight does not depend on how
+    // many children of its colour it has. The loop counting them still runs per vertex
+    // and its result is multiplied by this. The value it had before being zeroed was 0.04.
     layoutAlgorithmParams.addWeightFromChildrenCoeff = 0;
     layoutAlgorithmParams.kInitialLayoutCoeff = 1.8;
     layoutAlgorithmParams.nextLevelDownCoeffForPredicted = 0.45;
@@ -143,64 +146,12 @@ LayoutDrawer::AlgorithmParams createLayoutDrawerAlgParams(
     layoutAlgorithmParams.defaultAlphaP = 0.5;
     layoutAlgorithmParams.defaultBetaP = 1.5;
     layoutAlgorithmParams.marginPadding = 0.1;
-    // layoutAlgorithmParams.pullUpCoeff = 0.1;
+    // Zero, and nothing else ever sets it, so the divisor it feeds is always one and a
+    // vertex is not pulled up by having more parents of its colour. Only the test for
+    // having none at all still matters. The value it had before being zeroed was 0.1.
     layoutAlgorithmParams.pullUpCoeff = 0;
 
 
-    layoutAlgorithmParams.springFCalculator = [
-        springFEps = 1e-6
-    ](std::pair<double, double> d) -> std::pair<double, double> {
-        static const double c1s = 0.0075;
-        static const double c2s = 0.1;
-
-        auto [dx, dy] = d;
-        double signumDx = (std::abs(dx) < springFEps)
-            ? 0
-            : ((dx > 0) ? 1 : -1);
-        double signumDy = (std::abs(dy) < springFEps)
-            ? 0
-            : ((dy > 0) ? 1 : -1);    
-
-        dx = std::abs(dx);
-        dy = std::abs(dy);
-        auto dLength = std::sqrt(std::pow(dx, 2) + std::pow(dy, 2));
-        if (dLength < springFEps) return {0, 0};
-        auto sinAlpha = dy / dLength;
-        auto cosAlpha = dx / dLength;
-        return {
-            signumDx * cosAlpha * c1s * std::log(std::max(1.0, dLength/c2s)), 
-            signumDy * sinAlpha * c1s * std::log(std::max(1.0, dLength/c2s))
-        };
-    };
-
-    layoutAlgorithmParams.repulsionFCalculator = [
-        repulsionFEps = 1e-6
-    ](std::pair<double, double> d, bool areAdj) -> std::pair<double, double> {
-        static const double cr = 1.2;
-        static const double crAdj = 0.7;
-
-        auto [dx, dy] = d;
-        double signumDx = (std::abs(dx) < repulsionFEps)
-            ? 0
-            : ((dx > 0) ? 1 : -1);
-        double signumDy = (std::abs(dy) < repulsionFEps)
-            ? 0
-            : ((dy > 0) ? 1 : -1);    
-
-        dx = std::abs(dx);
-        dy = std::abs(dy);
-        auto dLength = std::sqrt(std::pow(dx, 2) + std::pow(dy, 2));
-        if (dLength < repulsionFEps) return {0, 0};
-        auto sinAlpha = dy / dLength;
-        auto cosAlpha = dx / dLength;
-        return {
-            signumDx * cosAlpha * (areAdj ? crAdj : cr) / (std::pow(dLength, 2)), 
-            signumDy * sinAlpha * (areAdj ? crAdj : cr) / (std::pow(dLength, 2))
-        };
-    };
-
-    layoutAlgorithmParams.maxRadiusOfRepulsionField = 6;
-    layoutAlgorithmParams.fineTuningForceMoveCoeff = 0.1;
     layoutAlgorithmParams.minBoxWidthForUncoloured = 40;
     layoutAlgorithmParams.minYDistanceBetweenUncolouredLevels = 4;
 
@@ -210,8 +161,5 @@ LayoutDrawer::AlgorithmParams createLayoutDrawerAlgParams(
 LayoutDrawer::AlgorithmParams createDefaultLayoutDrawerAlgParams() {
     return createLayoutDrawerAlgParams(LayoutDrawerTuningParams{});
 }
-
-#undef SIGNUM_EPS
-#undef _signum
 
 }

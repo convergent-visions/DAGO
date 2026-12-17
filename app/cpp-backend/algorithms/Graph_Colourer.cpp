@@ -2,11 +2,34 @@
 
 #include "../logging/boost_logging.hpp"
 
-#define _underlyingValueNotNullptr(_optionalPtr) ((_optionalPtr.has_value() && _optionalPtr.value() != nullptr) || !_optionalPtr.has_value())
-#define _findEnabledVerticesFromErodingContainer(_vpl, _graph) (graph_preprocessing::findEnabledVerticesFromErodingContainer(_vpl, _graph))
-#define _findEnabledDEdgesFromErodingContainer(_depl, _graph) (graph_preprocessing::findEnabledDisputableEdgesFromErodingContainer(_depl, _graph))
-
 namespace algorithms {
+
+using Severity = logging::layout_service_severity_level;
+
+/// @brief Returns the " with id = X" log fragment, or an empty string when no id is set.
+static std::string logGraphIdFragment(const std::optional<std::string>& optLogGraphId) {
+    return optLogGraphId.has_value() ? (" with id = " + optLogGraphId.value()) : "";
+}
+
+
+/// @brief Keeps a single colour highlighted for as long as the guard lives.
+/// @details Highlighting was turned off by hand at each exit before, which an
+///          exception thrown in between would have skipped.
+class ColourHighlightScope {
+public:
+    ColourHighlightScope(data_structures::ColouredGraph& graph, uint32_t colour) : m_graph{graph} {
+        m_graph.highlightColour(colour);
+    }
+    ~ColourHighlightScope() { m_graph.disableColourHighlighting(); }
+
+    ColourHighlightScope(const ColourHighlightScope&) = delete;
+    ColourHighlightScope& operator=(const ColourHighlightScope&) = delete;
+    ColourHighlightScope(ColourHighlightScope&&) = delete;
+    ColourHighlightScope& operator=(ColourHighlightScope&&) = delete;
+
+private:
+    data_structures::ColouredGraph& m_graph;
+};
 
 
 GraphColourer::ColourHierarchyNode& GraphColourer::ColourHierarchyNode::operator=(
@@ -27,12 +50,6 @@ GraphColourer::ColourHierarchyNode& GraphColourer::ColourHierarchyNode::operator
 }
 
 
-void GraphColourer::resetForNewRun() {
-    m_disputableEdgesPerLevel.value().reset(nullptr);
-    m_verticesPerLevel.value().reset(nullptr);
-}
-
-
 std::pair<ColouredGraph, std::unique_ptr<GraphColourer::ColourHierarchyNode>> GraphColourer::assignColoursToGraph(
     const GraphInterface& graph, bool recursiveColouring, uint32_t maxRecursion, bool forceRecomputation
 ) {
@@ -41,31 +58,31 @@ std::pair<ColouredGraph, std::unique_ptr<GraphColourer::ColourHierarchyNode>> Gr
     computeDisputableEdgesPerLevel(forceRecomputation);
     computeVerticesPerLevel(forceRecomputation);
 
-    uint32_t numberOfLevels = m_verticesPerLevel.value()->getNumberOfNestedArrays();
-    std::string verticesPerLevelString = "";
-    for (uint32_t level=0; level<numberOfLevels; ++level) {
-        verticesPerLevelString += "Level: " + std::to_string(level) + ": ";
-        auto verticesAtLevel = m_verticesPerLevel.value()->getNestedArrayView(level);
-        for (auto uIndex : verticesAtLevel) {
-            verticesPerLevelString += std::to_string(uIndex) + " ";
+    if (logging::isLoggingEnabled(Severity::trace)) {
+        const uint32_t numberOfLevels = m_verticesPerLevel->getNumberOfNestedArrays();
+        std::string verticesPerLevelString;
+        for (uint32_t level=0; level<numberOfLevels; ++level) {
+            verticesPerLevelString += "Level: " + std::to_string(level) + ": ";
+            auto verticesAtLevel = m_verticesPerLevel->getNestedArrayView(level);
+            for (auto uIndex : verticesAtLevel) {
+                verticesPerLevelString += std::to_string(uIndex) + " ";
+            }
+            verticesPerLevelString += "\n";
         }
-        verticesPerLevelString += "\n";
+
+        logging::log_trace(
+            "Vertices per level for graph" +
+            (m_optLogGraphId.has_value() ? " with id = " + m_optLogGraphId.value() : "") + ":\n"
+            + verticesPerLevelString
+        );
     }
 
     logging::log_trace(
-        "Vertices per level for graph" +
-        (m_optLogGraphId.has_value() ? " with id = " + m_optLogGraphId.value() : "") + ":\n"
-        + verticesPerLevelString
-    );
-
-    bool startingLevelValid;
-    uint32_t startingLevel;
-    logging::log_trace(
         "Determining the starting colouring level for graph"
-        + (m_optLogGraphId.has_value() ? (" with id = " + m_optLogGraphId.value()) : "") + "..."
+        + logGraphIdFragment(m_optLogGraphId) + "..."
     );
-    std::tie(startingLevelValid, startingLevel) = determineTheStartingLevel(
-        m_algorithmParams, *(m_verticesPerLevel.value()), *(m_disputableEdgesPerLevel.value())
+    const auto [startingLevelValid, startingLevel] = determineTheStartingLevel(
+        m_algorithmParams, *(m_verticesPerLevel), *(m_disputableEdgesPerLevel)
     );
 
     if (!startingLevelValid) {
@@ -79,9 +96,8 @@ std::pair<ColouredGraph, std::unique_ptr<GraphColourer::ColourHierarchyNode>> Gr
         + (m_optLogGraphId.has_value() ? ("with id = " + m_optLogGraphId.value() + " ") : " ") 
         + "is " + std::to_string(startingLevel) + "."
     );
-    // std::cout << "Starting level: " << startingLevel << "\n";
     PartiallyDisabledGraph graphCutOffAtL = createPartiallyDisabledGraphCutOffAtL(
-        const_cast<GraphInterface&>(*m_graph), *(m_verticesPerLevel.value()), startingLevel
+        const_cast<GraphInterface&>(*m_graph), *(m_verticesPerLevel), startingLevel
     );
     m_graph = &graphCutOffAtL;
     m_maxCurrentColourIndex = 0;
@@ -105,19 +121,19 @@ std::pair<ColouredGraph, std::unique_ptr<GraphColourer::ColourHierarchyNode>> Gr
     uint32_t minC, maxC;
     logging::log_trace(
         "Applying intial greedy colouring for graph"
-        + (m_optLogGraphId.has_value() ? (" with id = " + m_optLogGraphId.value()) : "")
+        + logGraphIdFragment(m_optLogGraphId)
         + "..." 
     );
     std::tie(minC, maxC) = applyGreedyColouring(
         const_cast<GraphInterface&>(*m_graph), 
         m_algorithmParams,
-        *(m_verticesPerLevel.value()), 
+        *(m_verticesPerLevel), 
         startingLevel, vertexColours, 
         std::forward<ColourAcquireFunctionT>(colourAcquireFunction)
     );
     logging::log_info(
         "Applied greedy colouring for graph"
-        + (m_optLogGraphId.has_value() ? (" with id = " + m_optLogGraphId.value()) : "")
+        + logGraphIdFragment(m_optLogGraphId)
         + "." 
     );
     
@@ -147,13 +163,12 @@ std::pair<ColouredGraph, std::unique_ptr<GraphColourer::ColourHierarchyNode>> Gr
 
         logging::log_trace(
             "Performing first stage recursive colouring for graph"
-            + (m_optLogGraphId.has_value() ? (" with id = " + m_optLogGraphId.value()) : "")
+            + logGraphIdFragment(m_optLogGraphId)
             + "..." 
         );
 
-        std::unique_ptr<ArrayOfArraysInterface<uint32_t>> verticesPerLevel = std::move(m_verticesPerLevel.value());
-        std::unique_ptr<ArrayOfArraysInterface<Edge>> disputableEdgesPerLevel = std::move(m_disputableEdgesPerLevel.value());
-        // m_graph = &colouredGraph;
+        std::unique_ptr<ArrayOfArraysInterface<uint32_t>> verticesPerLevel = std::move(m_verticesPerLevel);
+        std::unique_ptr<ArrayOfArraysInterface<Edge>> disputableEdgesPerLevel = std::move(m_disputableEdgesPerLevel);
 
         std::vector<size_t> verticesPerLevelArrSizes;
         std::vector<size_t> disputableEdgesPerLevelArrSizes;
@@ -173,12 +188,14 @@ std::pair<ColouredGraph, std::unique_ptr<GraphColourer::ColourHierarchyNode>> Gr
         c = minC;
         for (uint32_t i=0; i<=numberOfColoursM1; ++i) {
             colouredGraph.highlightColour(c);
-            ArrayOfArrays<uint32_t> verticesPerLevelInC = _findEnabledVerticesFromErodingContainer(
-                *verticesPerLevel, colouredGraph
-            );
-            ArrayOfArrays<Edge> disputableEdgesPerLevelInC = _findEnabledDEdgesFromErodingContainer(
-                *disputableEdgesPerLevel, colouredGraph
-            );
+            ArrayOfArrays<uint32_t> verticesPerLevelInC =
+                graph_preprocessing::findEnabledVerticesFromErodingContainer(
+                    *verticesPerLevel, colouredGraph
+                );
+            ArrayOfArrays<Edge> disputableEdgesPerLevelInC =
+                graph_preprocessing::findEnabledDisputableEdgesFromErodingContainer(
+                    *disputableEdgesPerLevel, colouredGraph
+                );
             colouredGraph.disableColourHighlighting();
 
             buildColourHierarchyRecursivelyRootedAtColour(
@@ -192,15 +209,6 @@ std::pair<ColouredGraph, std::unique_ptr<GraphColourer::ColourHierarchyNode>> Gr
             );
             ++c;
 
-            // Nested function calls will disable some of these vertices, so we need to manually reenable them
-            // if (i == numberOfColoursM1) continue;
-            // for (size_t i=0; i<n; ++i) {
-            //     auto arrayAtI = verticesPerLevel->getNestedArrayView(i);
-            //     size_t m = arrayAtI.size();
-            //     for (size_t j=0; j<m; ++j) {
-            //         colouredGraph.enableVertex(arrayAtI[j]);
-            //     }
-            // }
         }
 
         // Fixing `m_verticesPerLevel` and `m_disputableEdgesPerLevel`
@@ -216,13 +224,13 @@ std::pair<ColouredGraph, std::unique_ptr<GraphColourer::ColourHierarchyNode>> Gr
 
         logging::log_trace(
             "Fixed up vertices per level and disputable per edges collections for graph"
-            + (m_optLogGraphId.has_value() ? (" with id = " + m_optLogGraphId.value()) : "")
+            + logGraphIdFragment(m_optLogGraphId)
             + "..." 
         );
 
         logging::log_debug(
             "Performed first stage recursive colouring for graph"
-            + (m_optLogGraphId.has_value() ? (" with id = " + m_optLogGraphId.value()) : "")
+            + logGraphIdFragment(m_optLogGraphId)
             + "." 
         );
     }
@@ -245,133 +253,12 @@ std::pair<ColouredGraph, std::unique_ptr<GraphColourer::ColourHierarchyNode>> Gr
 }    
 
 
-void GraphColourer::presetDisputableEdgesPerLevel(const ArrayOfArraysInterface<Edge>& disputableEdgesPerLevel) {
-    if (auto arrayOfArraysPtr = dynamic_cast<const ArrayOfArrays<Edge>*>(&disputableEdgesPerLevel);
-        arrayOfArraysPtr != nullptr) {
-
-        // if (m_disputableEdgesPerLevel.value_or(nullptr) == nullptr) m_disputableEdgesPerLevel.value().reset(
-        if (_underlyingValueNotNullptr(m_disputableEdgesPerLevel)) m_disputableEdgesPerLevel.value().reset(
-            new ArrayOfArrays<Edge>(*arrayOfArraysPtr)
-        );
-    } else if (
-        auto arrayOfArraysViewPtr = dynamic_cast<const ArrayOfArraysView<Edge>*>(&disputableEdgesPerLevel);
-        arrayOfArraysViewPtr != nullptr
-    ) {
-
-        if (_underlyingValueNotNullptr(m_disputableEdgesPerLevel)) m_disputableEdgesPerLevel.value().reset(
-            new ArrayOfArraysView<Edge>(*arrayOfArraysViewPtr)
-        );
-    }
-
-    // TODO: extract to seperate function
-    auto& disputableEdgesPerLevelValue = *(m_disputableEdgesPerLevel.value());
-    size_t n = disputableEdgesPerLevelValue.getNumberOfNestedArrays();
-    // m_cumDisputableEdgesPerLevelCounts = std::vector<size_t>(n, 0);
-    // auto& cumDisputableEdgesPerLevelCountsValue = m_cumDisputableEdgesPerLevelCounts.value();
-    // cumDisputableEdgesPerLevelCountsValue[0] = disputableEdgesPerLevelValue.getSizeOfArr(0);
-    // for (size_t level=1; level<n; ++level) {
-    //     cumDisputableEdgesPerLevelCountsValue[level] = cumDisputableEdgesPerLevelCountsValue[level-1] + disputableEdgesPerLevelValue.getSizeOfArr(level);
-    // }
-}
-
-
-void GraphColourer::presetDisputableEdgesPerLevel(ArrayOfArraysInterface<Edge>&& disputableEdgesPerLevel) {
-    if (auto arrayOfArraysPtr = dynamic_cast<const ArrayOfArrays<Edge>*>(&disputableEdgesPerLevel);
-        arrayOfArraysPtr != nullptr) {
-
-        if (_underlyingValueNotNullptr(m_disputableEdgesPerLevel)) m_disputableEdgesPerLevel.value().reset(
-            new ArrayOfArrays<Edge>(std::move(*arrayOfArraysPtr))
-        );
-    } else if (
-        auto arrayOfArraysViewPtr = dynamic_cast<const ArrayOfArraysView<Edge>*>(&disputableEdgesPerLevel);
-        arrayOfArraysViewPtr != nullptr
-    ) {
-
-        if (_underlyingValueNotNullptr(m_disputableEdgesPerLevel)) m_disputableEdgesPerLevel.value().reset(
-            new ArrayOfArraysView<Edge>(std::move(*arrayOfArraysViewPtr))
-        );
-    }
-
-    // TODO: extract to seperate function
-    auto& disputableEdgesPerLevelValue = *(m_disputableEdgesPerLevel.value());
-    size_t n = disputableEdgesPerLevelValue.getNumberOfNestedArrays();
-    // m_cumDisputableEdgesPerLevelCounts = std::vector<size_t>(n, 0);
-    // auto& cumDisputableEdgesPerLevelCountsValue = m_cumDisputableEdgesPerLevelCounts.value();
-    // cumDisputableEdgesPerLevelCountsValue[0] = disputableEdgesPerLevelValue.getSizeOfArr(0);
-    // for (size_t level=1; level<n; ++level) {
-    //     cumDisputableEdgesPerLevelCountsValue[level] = cumDisputableEdgesPerLevelCountsValue[level-1] + disputableEdgesPerLevelValue.getSizeOfArr(level);
-    // }
-}
-
-
-void GraphColourer::presetVerticesPerLevel(const ArrayOfArraysInterface<uint32_t>& verticesPerLevels) {
-    if (auto arrayOfArraysPtr = dynamic_cast<const ArrayOfArrays<uint32_t>*>(&verticesPerLevels);
-        arrayOfArraysPtr != nullptr) {
-
-        // if (m_verticesPerLevel.value_or(nullptr) == nullptr) m_verticesPerLevel.value().reset(
-        if (_underlyingValueNotNullptr(m_verticesPerLevel)) m_verticesPerLevel.value().reset(
-            new ArrayOfArrays<uint32_t>(*arrayOfArraysPtr)
-        );
-    } else if (
-        auto arrayOfArraysViewPtr = dynamic_cast<const ArrayOfArraysView<uint32_t>*>(&verticesPerLevels);
-        arrayOfArraysViewPtr != nullptr
-    ) {
-
-        if (_underlyingValueNotNullptr(m_verticesPerLevel)) m_verticesPerLevel.value().reset(
-            new ArrayOfArraysView<uint32_t>(*arrayOfArraysViewPtr)
-        );
-    }
-
-    // TODO: extract to seperate function
-    auto& verticesPerLevelValue = *(m_verticesPerLevel.value());
-    size_t n = m_verticesPerLevel.value()->getNumberOfNestedArrays();
-    // m_cumVerticesPerLevelCounts = std::vector<size_t>(n, 0);
-    // auto& cumVerticesPerLevelCountsValue = m_cumVerticesPerLevelCounts.value();
-    // cumVerticesPerLevelCountsValue[0] = verticesPerLevelValue.getSizeOfArr(0);
-    // for (size_t level=1; level<n; ++level) {
-    //     cumVerticesPerLevelCountsValue[level] = cumVerticesPerLevelCountsValue[level-1] + verticesPerLevelValue.getSizeOfArr(level);
-    // }
-}
-
-
-void GraphColourer::presetVerticesPerLevel(ArrayOfArraysInterface<uint32_t>&& verticesPerLevels) {
-    if (auto arrayOfArraysPtr = dynamic_cast<const ArrayOfArrays<uint32_t>*>(&verticesPerLevels);
-        arrayOfArraysPtr != nullptr) {
-
-        if (_underlyingValueNotNullptr(m_verticesPerLevel)) m_verticesPerLevel.value().reset(
-            new ArrayOfArrays<uint32_t>(std::move(*arrayOfArraysPtr))
-        );
-    } else if (
-        auto arrayOfArraysViewPtr = dynamic_cast<const ArrayOfArraysView<uint32_t>*>(&verticesPerLevels);
-        arrayOfArraysViewPtr != nullptr
-    ) {
-
-        // if (m_verticesPerLevel.value_or(nullptr) == nullptr) m_verticesPerLevel.value().reset(
-        if (_underlyingValueNotNullptr(m_verticesPerLevel)) m_verticesPerLevel.value().reset(
-            new ArrayOfArraysView<uint32_t>(std::move(*arrayOfArraysViewPtr))
-        );
-    }
-
-    // TODO: extract to seperate function
-    auto& verticesPerLevelValue = *(m_verticesPerLevel.value());
-    size_t n = m_verticesPerLevel.value()->getNumberOfNestedArrays();
-    // m_cumVerticesPerLevelCounts = std::vector<size_t>(n, 0);
-    // auto& cumVerticesPerLevelCountsValue = m_cumVerticesPerLevelCounts.value();
-    // cumVerticesPerLevelCountsValue[0] = verticesPerLevelValue.getSizeOfArr(0);
-    // for (size_t level=1; level<n; ++level) {
-    //     cumVerticesPerLevelCountsValue[level] = cumVerticesPerLevelCountsValue[level-1] + verticesPerLevelValue.getSizeOfArr(level);
-    // }
-}
-
-
 std::pair<bool, uint32_t> GraphColourer::determineTheStartingLevel(
     const AlgorithmParams& algorithmParams, 
-    ArrayOfArraysInterface<uint32_t>& verticesPerLevel, 
-    ArrayOfArraysInterface<Edge>& disputableEdgesPerLevel
+    const ArrayOfArraysInterface<uint32_t>& verticesPerLevel,
+    const ArrayOfArraysInterface<Edge>& disputableEdgesPerLevel
 ) {
 
-    // const auto& verticesPerLevelValue = *(m_verticesPerLevel.value());
-    // const auto& disputableEdgesPerLevelValue = *(m_disputableEdgesPerLevel.value());
     size_t n = verticesPerLevel.getNumberOfNestedArrays() - 1;
     size_t level = 0; 
     uint32_t cumVerticesAtLevelCount = 0;
@@ -380,7 +267,6 @@ std::pair<bool, uint32_t> GraphColourer::determineTheStartingLevel(
     while (level < n && verticesPerLevel.getSizeOfArr(level) == 0) {
         ++level;
     }
-    // ++level; // maybe?
     size_t levelSkipOffset = level;
     
     // TODO: Fix - skipped the root and there was a sufficiently high number of 
@@ -408,13 +294,13 @@ std::pair<bool, uint32_t> GraphColourer::determineTheStartingLevel(
 
 
 PartiallyDisabledGraph GraphColourer::createPartiallyDisabledGraphCutOffAtL(
-    GraphInterface& graph, const ArrayOfArraysInterface<uint32_t>& verticesPerLevel, int32_t l
+    GraphInterface& graph, const ArrayOfArraysInterface<uint32_t>& verticesPerLevel, uint32_t cutOffLevel
 ) {
     
     PartiallyDisabledGraph pdGraphWithFirstLLevelsDisabled(
         graph, GraphInterface::GraphImplCopyingMode::SHALLOW_COPY
     );
-    for (size_t level=0; level<l; ++level) {
+    for (uint32_t level=0; level<cutOffLevel; ++level) {
         const auto& indicesOfVerticesAtLevel = const_cast<ArrayOfArraysInterface<uint32_t>&>(
             verticesPerLevel
         ).getNestedArrayView(level);
@@ -424,7 +310,298 @@ PartiallyDisabledGraph GraphColourer::createPartiallyDisabledGraphCutOffAtL(
         }
     }
 
-    return std::move(pdGraphWithFirstLLevelsDisabled);
+    return pdGraphWithFirstLLevelsDisabled;
+}
+
+
+std::pair<uint32_t, uint32_t> GraphColourer::seedStartingLevelColours(
+    NestedArrayView<uint32_t>& startingLevelVertices,
+    ColourAcquireFunctionT& colourAcquirerFunction,
+    std::vector<uint32_t>& vertexColours
+) {
+    const size_t startingLevelSize = startingLevelVertices.size();
+    uint32_t colour = colourAcquirerFunction(startingLevelSize);
+    const uint32_t minColour = colour;
+    for (size_t i = 0; i < startingLevelSize; ++i) {
+        vertexColours[startingLevelVertices[i]] = colour++;
+    }
+    return {minColour, colour - 1};
+}
+
+
+void GraphColourer::repairColoursOutsideRange(
+    GraphInterface& graph,
+    ArrayOfArraysInterface<uint32_t>& verticesPerLevel,
+    uint32_t startingLevel, uint32_t minColour, uint32_t maxColour,
+    std::vector<uint32_t>& vertexColours
+) {
+    const size_t levelCount = verticesPerLevel.getNumberOfNestedArrays();
+    for (uint32_t k = startingLevel; k < levelCount; ++k) {
+        NestedArrayView<uint32_t> verticesAtK = verticesPerLevel.getNestedArrayView(k);
+        const size_t levelSize = verticesAtK.size();
+        for (size_t i = 0; i < levelSize; ++i) {
+            const uint32_t uIndex = verticesAtK[i];
+            const uint32_t uColour = vertexColours[uIndex];
+            if (uColour >= minColour && uColour <= maxColour) continue;
+
+            // Left inside the loop on purpose: a map reused across vertices keeps the
+            // bucket count of its largest fill, which reorders iteration and so changes
+            // which colour wins a tie below.
+            std::unordered_map<uint32_t, uint32_t> adjacentColourCounts;
+            // Both passes read the forward neighbourhood; see the header warning.
+            for (const uint32_t vIndex : graph.N(uIndex)) {
+                const uint32_t vColour = vertexColours[vIndex];
+                // Never true; see the header warning.
+                if (vColour < minColour && vColour > maxColour) continue;
+                ++adjacentColourCounts[vColour];
+            }
+            for (const uint32_t wIndex : graph.N(uIndex)) {
+                const uint32_t wColour = vertexColours[wIndex];
+                // Never true; see the header warning.
+                if (wColour < minColour && wColour > maxColour) continue;
+                ++adjacentColourCounts[wColour];
+            }
+
+            int64_t bestColour{-1};
+            int64_t bestColourScore{-1};
+            for (const auto& [adjacentColour, adjacentCount] : adjacentColourCounts) {
+                if (static_cast<int64_t>(adjacentCount) <= bestColourScore) continue;
+                bestColour = adjacentColour;
+                bestColourScore = adjacentCount;
+            }
+
+            // TODO: Change it to become `minC` / `maxC` depending on interspring
+            // TODO: On second thoughts it probably doesn't matter.
+            vertexColours[uIndex] = (bestColour == -1)
+                ? minColour
+                : static_cast<uint32_t>(bestColour);
+        }
+    }
+}
+
+
+void GraphColourer::collectLevelAndSendOffers(
+    GraphInterface& graph, ArrayOfArraysInterface<uint32_t>& verticesPerLevel, size_t k,
+    uint32_t minColour, uint32_t maxColour,
+    const std::optional<int64_t>& optNativeColour,
+    GreedyColouringBuffers& buffers, const std::vector<uint32_t>& vertexColours
+) {
+    buffers.levelVertices.clear();
+    buffers.offeredVertices.clear();
+    NestedArrayView<uint32_t> verticesAtKIndices = verticesPerLevel.getNestedArrayView(k);
+    buffers.levelVertices.clear();
+    buffers.offeredVertices.clear();
+    size_t nk = verticesAtKIndices.size();
+    for (size_t i=0; i<nk; ++i) {
+        uint32_t uIndex = verticesAtKIndices[i];
+        buffers.levelVertices.emplace_back(uIndex);
+        buffers.vertexMailboxes[uIndex].resetForPing(k);
+    }
+
+    for (size_t i=0; i<nk; ++i) {
+        uint32_t uIndex = verticesAtKIndices[i];
+        for (const uint32_t vIndex : graph.N(uIndex)) {
+            if (optNativeColour.has_value() &&
+                optNativeColour.value() != static_cast<ColouredGraph&>(graph).getVertexColour(vIndex)) {
+                
+                continue;
+            }
+            if (buffers.vertexMailboxes[vIndex].lastPing != k) {
+                buffers.offeredVertices.emplace_back(vIndex);
+                buffers.vertexMailboxes[vIndex].resetForPing(k);
+            }
+            instantlyRerouteOfferPacketsToPreds(
+                graph, minColour, maxColour, vIndex, uIndex, k, 
+                buffers.vertexMailboxes, vertexColours, buffers.levelVertices
+            );
+        }
+    }
+
+}
+
+
+void GraphColourer::assignColoursByMajorityOffer(
+    GreedyColouringBuffers& buffers, std::vector<uint32_t>& vertexColours, bool traceVvEnabled
+) const {
+    std::string offerSummaryStr;
+    for (const uint32_t vIndex : buffers.offeredVertices) {
+        buffers.offerCounts.clear();
+        offerSummaryStr.clear();
+        for (const uint32_t uIndex : buffers.vertexMailboxes[vIndex].receivedOfferPackets) {
+            // uint64_t{} == 0, so an explicit zero initialisation is not needed
+            const uint32_t offeredColour = vertexColours[uIndex];
+            ++buffers.offerCounts[offeredColour];
+            if (!traceVvEnabled) continue;
+        
+            if (!offerSummaryStr.empty()) {
+                offerSummaryStr += ", "; 
+            }
+            offerSummaryStr += "(" + std::to_string(uIndex) + ", c=" + std::to_string(offeredColour) + " )";
+        }
+
+        logging::log_trace_vv([&] {
+            return
+                "Vertex offer summary map for v = " + std::to_string(vIndex) +
+                ": " + offerSummaryStr + ".";
+        });
+
+        uint32_t chosenColour = 0;
+        uint64_t bestOfferCount = 0;
+        for (const auto& [offeredColour, offerCount] : buffers.offerCounts) {
+            if (offerCount <= bestOfferCount) continue;
+            chosenColour = offeredColour;
+            bestOfferCount = offerCount;
+        }
+
+        logging::log_trace_v([&] {
+            return
+                "Chosen colour for v = " + std::to_string(vIndex) +
+                ": " + std::to_string(chosenColour) + ".";
+        });
+
+        vertexColours[vIndex] = chosenColour;
+    }
+}
+
+
+void GraphColourer::buildMergeSets(
+    const AlgorithmParams& algorithmParams, size_t k, GreedyColouringBuffers& buffers
+) {
+    for (const uint32_t uIndex : buffers.levelVertices) {
+        buffers.mergeSetsPointers[uIndex] = std::make_shared<std::unordered_set<uint32_t>>(
+            std::initializer_list<uint32_t>{uIndex}
+        );
+    }
+    
+    for (const uint32_t uIndex : buffers.levelVertices) {
+        buffers.offerCounts.clear();
+        for (const uint32_t vIndex : buffers.vertexMailboxes[uIndex].receivedOfferPackets) {
+            ++buffers.offerCounts[vIndex];
+        }
+
+        for (const auto& [vIndex, vCount] : buffers.offerCounts) {
+            if (!algorithmParams.shouldMergeFunction(k, vCount)) continue;
+            auto& setUPtr = buffers.mergeSetsPointers[uIndex];
+            auto& setVPtr = buffers.mergeSetsPointers[vIndex];
+            if (setUPtr != setVPtr) {
+                if (setVPtr->size() <= setUPtr->size()) {
+                    for (const uint32_t xIndex : *setVPtr) setUPtr->emplace(xIndex);
+                    setVPtr = setUPtr;
+                } else {
+                    for (const uint32_t xIndex : *setUPtr) setVPtr->emplace(xIndex);
+                    setUPtr = setVPtr;
+                }
+            }
+        }
+    }
+
+}
+
+
+void GraphColourer::recolourMergedSets(
+    GraphInterface& graph, size_t k, GreedyColouringBuffers& buffers,
+    std::vector<uint32_t>& vertexColours, bool traceEnabled
+) const {
+    for (const uint32_t uIndex : buffers.levelVertices) {
+        auto& setU = *buffers.mergeSetsPointers[uIndex];
+        if (setU.size() <= 1) continue; 
+        buffers.candidateColours.clear();
+        for (const uint32_t vIndex : setU) {
+            buffers.candidateColours.emplace(vertexColours[vIndex]);
+        }
+
+        if (buffers.candidateColours.size() == 1) continue;
+        buffers.verticesBelowSet.clear();
+        std::string setUStr;
+        std::string VmuStr;
+        if (traceEnabled) {
+            setUStr = "{";
+            VmuStr = "{";
+        }
+
+        for (const uint32_t xIndex : setU) {
+            for (const uint32_t vIndex : graph.N(xIndex)) {
+                auto& mailboxV = buffers.vertexMailboxes[vIndex];
+                if (mailboxV.lastPing != k || graph.getVertex(vIndex).level <= k) continue;
+                if (mailboxV.lastPing != -1) {
+                    mailboxV.lastPing = -1; 
+                    buffers.verticesBelowSet.emplace_back(vIndex);
+                }
+            }
+
+            if (!traceEnabled) continue;
+            if (setUStr.size() > 1) {
+                setUStr += ", ";
+            }
+            setUStr += std::to_string(xIndex);
+        }
+        if (traceEnabled) setUStr += "}";
+
+        // Resetting -1 pings
+        for (const uint32_t xIndex : setU) {
+            for (const uint32_t vIndex : graph.N(xIndex)) {
+                auto& mailboxV = buffers.vertexMailboxes[vIndex];
+                if (mailboxV.lastPing != -1 || graph.getVertex(vIndex).level <= k) continue;
+                mailboxV.lastPing = k; 
+            }
+        }
+
+        uint32_t bestColour = 0;
+        uint64_t baseScore = calculateSimpleScoreForColouring<std::vector<uint32_t>>(graph, &buffers.verticesBelowSet, vertexColours);
+        baseScore += calculateSimpleScoreForColouring<std::unordered_set<uint32_t>>(graph, &setU, vertexColours);
+        uint64_t bestScore = baseScore;
+
+        std::vector<std::pair<uint32_t, uint32_t>> baseColouring;
+        baseColouring.reserve(setU.size() + buffers.verticesBelowSet.size());
+        std::string baseColouringStr;
+        if (traceEnabled) baseColouringStr = "[";
+
+        for (const uint32_t xIndex : setU) {
+            baseColouring.emplace_back(xIndex, vertexColours[xIndex]);
+            if (!traceEnabled) continue;
+            baseColouringStr += "{" + std::to_string(xIndex) + ": " + std::to_string(vertexColours[xIndex]) + "} ";
+        }
+        for (const uint32_t vIndex : buffers.verticesBelowSet) {
+            baseColouring.emplace_back(vIndex, vertexColours[vIndex]);
+            if (!traceEnabled) continue;
+            if (VmuStr.size() > 1) {
+                VmuStr += ", ";
+            }
+            VmuStr += std::to_string(vIndex);
+            baseColouringStr += "{" + std::to_string(vIndex) + ": " + std::to_string(vertexColours[vIndex]) + "} ";
+        }
+
+        if (traceEnabled) {
+            VmuStr += "}";
+            baseColouringStr += "]";
+            logging::log_trace(
+                "Attempting recolouring for setU = " + setUStr + ", Vmu = " +
+                VmuStr + ", colouring = " + baseColouringStr + "."
+            );
+        }
+
+        for (const uint32_t candidateColour : buffers.candidateColours) {
+            for (const uint32_t xIndex : setU) vertexColours[xIndex] = candidateColour;
+            applyBestColouring<std::vector<uint32_t>>(graph, candidateColour, buffers.verticesBelowSet, vertexColours);
+            uint64_t score = 0;
+            score += calculateSimpleScoreForColouring<std::vector<uint32_t>>(graph, &buffers.verticesBelowSet, vertexColours);
+            score += calculateSimpleScoreForColouring<std::unordered_set<uint32_t>>(graph, &setU, vertexColours);
+            if (score < bestScore) {
+                bestScore = score;
+                bestColour = candidateColour;
+            }
+            // rollback colours
+            for (const auto& [xIndex, xColour] : baseColouring) {
+                vertexColours[xIndex] = xColour;
+            }
+        }
+
+        if (bestColour != 0) {
+            for (const uint32_t xIndex : setU) vertexColours[xIndex] = bestColour;
+            applyBestColouring<std::vector<uint32_t>>(graph, bestColour, buffers.verticesBelowSet, vertexColours);
+        }
+    }
+
 }
 
 
@@ -440,284 +617,119 @@ std::pair<uint32_t, uint32_t> GraphColourer::applyGreedyColouring(
 ) {
     
     // TODO: Determine if we should allow a colour to have vertices lower than its child colours
-    NestedArrayView<uint32_t> verticesAtKIndices = verticesPerLevel.getNestedArrayView(startingLevel);
-    size_t n = verticesAtKIndices.size();
-    std::vector<uint32_t> newlyIntroducedColours;
-    // newlyIntroducedColours.reserve(verticesAtKIndices.size());
-    uint32_t c = colourAcquirerFunction(n);
-    uint32_t minC, maxC;
-    minC = c;
-    for (size_t i=0; i<n; ++i) {
-        // std::cout << "Vertex: " << verticesAtKIndices[i] << " colour: " << c << "\n";
-        vertexColours[verticesAtKIndices[i]] = c++;
-        // newlyIntroducedColours.emplace_back(vIndex);
-    }
-    maxC = c-1;
+    NestedArrayView<uint32_t> startingLevelVertices = verticesPerLevel.getNestedArrayView(startingLevel);
+    const auto [minC, maxC] = seedStartingLevelColours(
+        startingLevelVertices, colourAcquirerFunction, vertexColours
+    );
 
     logging::log_debug(
         "Greedy colouring appliance initiated for graph"
-        + (m_optLogGraphId.has_value() ? (" with id = " + m_optLogGraphId.value()) : "")
+        + logGraphIdFragment(m_optLogGraphId)
         + " at level " + std::to_string(startingLevel) 
         + " (call number " 
         + std::to_string(m_greedyColouringApplyCalls) + ")."
     );
 
-    n = graph.getVertexCount();
-    std::vector<ColouringStageMailbox> vertexMailboxes(n, ColouringStageMailbox{}); 
-    std::vector<uint32_t> Vkr;
-    std::vector<uint32_t> Vnu;
-    std::vector<uint32_t> Vmu;
-    std::unordered_set<uint32_t> C;
-    std::unordered_map<uint32_t, uint64_t> vertexOfferSummaryMap;
+    const size_t vertexCount = graph.getVertexCount();
+    GreedyColouringBuffers buffers{};
+    buffers.vertexMailboxes.assign(vertexCount, ColouringStageMailbox{});
     // TODO: come up with a better way of merge set management than shared pointers.
     // Could implement Union/Find.
-    std::vector<std::shared_ptr<std::unordered_set<uint32_t>>> mergeSetsPointers(n, nullptr);
+    buffers.mergeSetsPointers.assign(vertexCount, nullptr);
 
-    n = verticesPerLevel.getNumberOfNestedArrays();
-    for (size_t k=startingLevel; k<n; ++k) {
-        verticesAtKIndices = verticesPerLevel.getNestedArrayView(k); // could be optimized
-        Vkr.clear();
-        Vnu.clear();
-        size_t nk = verticesAtKIndices.size();
-        for (size_t i=0; i<nk; ++i) {
-            uint32_t uIndex = verticesAtKIndices[i];
-            Vkr.emplace_back(uIndex);
-            vertexMailboxes[uIndex].resetForPing(k);
-        }
+    const bool traceVvEnabled = logging::isLoggingEnabled(Severity::trace_vv);
+    const bool traceEnabled = logging::isLoggingEnabled(Severity::trace);
 
-        for (size_t i=0; i<nk; ++i) {
-            uint32_t uIndex = verticesAtKIndices[i];
-            for (const uint32_t vIndex : graph.N(uIndex)) {
-                if (optNativeColour.has_value() &&
-                    optNativeColour.value() != static_cast<ColouredGraph&>(graph).getVertexColour(vIndex)) {
-                    
-                    continue;
-                }
-                if (vertexMailboxes[vIndex].lastPing != k) {
-                    Vnu.emplace_back(vIndex);
-                    vertexMailboxes[vIndex].resetForPing(k);
-                }
-                instantlyRerouteOfferPacketsToPreds(
-                    graph, minC, maxC, vIndex, uIndex, k, 
-                    vertexMailboxes, vertexColours, Vkr
-                );
-            }
-        }
-
-        for (const uint32_t vIndex : Vnu) {
-            vertexOfferSummaryMap.clear();
-            std::string vertexOfferSummaryMapStr = "";
-            for (const uint32_t uIndex : vertexMailboxes[vIndex].receivedOfferPackets) {
-                uint32_t c = vertexColours[uIndex];
-                ++vertexOfferSummaryMap[c]; // uint64_t{} == 0, so explicit vertexOfferSummaryMap[c] = 0 is not needed
-            
-                if (vertexOfferSummaryMapStr.size() != 0) {
-                    vertexOfferSummaryMapStr += ", "; 
-                }
-                vertexOfferSummaryMapStr += "(" + std::to_string(uIndex) + ", c=" + std::to_string(c) + " )";
-            }
-
-            logging::log_trace_vv(
-                "Vertex offer summary map for v = " + std::to_string(vIndex) + 
-                ": " + vertexOfferSummaryMapStr + "."
-            );
-
-            uint32_t chosenColour = 0;
-            uint64_t bestOfferCount = 0;
-            for (const auto& [c, cCount] : vertexOfferSummaryMap) {
-                if (cCount > bestOfferCount) {
-                    chosenColour = c;
-                    bestOfferCount = cCount;
-                }
-            }
-
-            logging::log_trace_v(
-                "Chosen colour for v = " + std::to_string(vIndex) + 
-                ": " + std::to_string(chosenColour) + "."
-            );
-
-            vertexColours[vIndex] = chosenColour;
-        }
-        logging::log_trace(
-            "Graph"
-            + (m_optLogGraphId.has_value() ? (" with id = " + m_optLogGraphId.value()) : "")
-            + " has just had its colours computed for k = " + std::to_string(k) 
-            + " (intial greedy assignment, call number " 
-            + std::to_string(m_greedyColouringApplyCalls) + ")."
+    const size_t levelCount = verticesPerLevel.getNumberOfNestedArrays();
+    for (size_t k=startingLevel; k<levelCount; ++k) {
+        collectLevelAndSendOffers(
+            graph, verticesPerLevel, k, minC, maxC, optNativeColour, buffers, vertexColours
         );
+        assignColoursByMajorityOffer(buffers, vertexColours, traceVvEnabled);
+        logging::log_trace([&] {
+            return
+                "Graph"
+                + logGraphIdFragment(m_optLogGraphId)
+                + " has just had its colours computed for k = " + std::to_string(k)
+                + " (intial greedy assignment, call number "
+                + std::to_string(m_greedyColouringApplyCalls) + ").";
+        });
 
-        for (const uint32_t uIndex : Vkr) {
-            mergeSetsPointers[uIndex] = std::make_shared<std::unordered_set<uint32_t>>(
-                std::initializer_list<uint32_t>{uIndex}
-            );
-        }
-        
-        for (const uint32_t uIndex : Vkr) {
-            vertexOfferSummaryMap.clear();
-            for (const uint32_t vIndex : vertexMailboxes[uIndex].receivedOfferPackets) {
-                ++vertexOfferSummaryMap[vIndex];
-            }
-
-            for (const auto& [vIndex, vCount] : vertexOfferSummaryMap) {
-                if (!algorithmParams.shouldMergeFunction(k, vCount)) continue;
-                auto& setUPtr = mergeSetsPointers[uIndex];
-                auto& setVPtr = mergeSetsPointers[vIndex];
-                if (setUPtr != setVPtr) {
-                    if (setVPtr->size() <= setUPtr->size()) {
-                        for (const uint32_t xIndex : *setVPtr) setUPtr->emplace(xIndex);
-                        setVPtr = setUPtr;
-                    } else {
-                        for (const uint32_t xIndex : *setUPtr) setVPtr->emplace(xIndex);
-                        setUPtr = setVPtr;
-                    }
-                }
-            }
-        }
-
-        for (const uint32_t uIndex : Vkr) {
-            auto& setU = *mergeSetsPointers[uIndex];
-            if (setU.size() <= 1) continue; 
-            C.clear();
-            for (const uint32_t vIndex : setU) {
-                C.emplace(vertexColours[vIndex]);
-            }
-
-            if (C.size() == 1) continue;
-            Vmu.clear();
-            std::string setUStr = "{";
-            std::string VmuStr = "{";
-
-            for (const uint32_t xIndex : setU) {
-                for (const uint32_t vIndex : graph.N(xIndex)) {
-                    auto& mailboxV = vertexMailboxes[vIndex];
-                    if (mailboxV.lastPing != k || graph.getVertex(vIndex).level <= k) continue;
-                    if (mailboxV.lastPing != -1) {
-                        mailboxV.lastPing = -1; 
-                        Vmu.emplace_back(vIndex);
-                    }
-                }
-
-                if (setUStr.size() > 1) {
-                    setUStr += ", ";
-                }
-                setUStr += std::to_string(xIndex);
-            }
-            setUStr += "}";
-
-            // Resetting -1 pings
-            for (const uint32_t xIndex : setU) {
-                for (const uint32_t vIndex : graph.N(xIndex)) {
-                    auto& mailboxV = vertexMailboxes[vIndex];
-                    if (mailboxV.lastPing != -1 || graph.getVertex(vIndex).level <= k) continue;
-                    mailboxV.lastPing = k; 
-                }
-            }
-
-            uint64_t baseScore, bestScore;
-            uint32_t bestColour = 0;
-            baseScore = calculateSimpleScoreForColouring<std::vector<uint32_t>>(graph, &Vmu, vertexColours);
-            baseScore += calculateSimpleScoreForColouring<std::unordered_set<uint32_t>>(graph, &setU, vertexColours);
-            bestScore = baseScore;
-
-            std::vector<std::pair<uint32_t, uint32_t>> baseColouring;
-            baseColouring.reserve(setU.size() + Vmu.size());
-            std::string baseColouringStr = "[";
-
-            for (const uint32_t xIndex : setU) {
-                baseColouring.emplace_back(xIndex, vertexColours[xIndex]);
-                baseColouringStr += "{" + std::to_string(xIndex) + ": " + std::to_string(vertexColours[xIndex]) + "} ";
-            }
-            for (const uint32_t vIndex : Vmu) {
-                baseColouring.emplace_back(vIndex, vertexColours[vIndex]);
-                if (VmuStr.size() > 1) {
-                    VmuStr += ", ";
-                }
-                VmuStr += std::to_string(vIndex);
-                baseColouringStr += "{" + std::to_string(vIndex) + ": " + std::to_string(vertexColours[vIndex]) + "} ";
-            }
-            
-            VmuStr += "}";
-            baseColouringStr += "]";
-            logging::log_trace(
-                "Attempting recolouring for setU = " + setUStr + ", Vmu = " +
-                VmuStr + ", colouring = " + baseColouringStr + "."
-            );
-
-            for (const uint32_t c : C) {
-                for (const uint32_t xIndex : setU) vertexColours[xIndex] = c;
-                applyBestColouring<std::vector<uint32_t>>(graph, c, Vmu, vertexColours);
-                uint64_t score = 0;
-                score += calculateSimpleScoreForColouring<std::vector<uint32_t>>(graph, &Vmu, vertexColours);
-                score += calculateSimpleScoreForColouring<std::unordered_set<uint32_t>>(graph, &setU, vertexColours);
-                if (score < bestScore) {
-                    bestScore = score;
-                    bestColour = c;
-                }
-                // rollback colours
-                for (const auto [xIndex, xColour] : baseColouring) {
-                    vertexColours[xIndex] = xColour;
-                }
-            }
-
-            if (bestColour != 0) {
-                for (const uint32_t xIndex : setU) vertexColours[xIndex] = bestColour;
-                applyBestColouring<std::vector<uint32_t>>(graph, bestColour, Vmu, vertexColours);
-            }
-        }
-
-        logging::log_trace(
-            "Graph"
-            + (m_optLogGraphId.has_value() ? (" with id = " + m_optLogGraphId.value()) : "")
-            + " has just had its colours computed for k = " + std::to_string(k) 
-            + " (local colour fix up, call number " 
-            + std::to_string(m_greedyColouringApplyCalls) + ")."
-        );
+        buildMergeSets(algorithmParams, k, buffers);
+        recolourMergedSets(graph, k, buffers, vertexColours, traceEnabled);
+        logging::log_trace([&] {
+            return
+                "Graph"
+                + logGraphIdFragment(m_optLogGraphId)
+                + " has just had its colours computed for k = " + std::to_string(k)
+                + " (local colour fix up, call number "
+                + std::to_string(m_greedyColouringApplyCalls) + ").";
+        });
     }
 
     // TODO: Potential debugging needed 
-    if (!optNativeColour.has_value()) return std::make_pair(minC, maxC);
+    if (optNativeColour.has_value()) {
+        repairColoursOutsideRange(
+            graph, verticesPerLevel, startingLevel, minC, maxC, vertexColours
+        );
+    }
+    return std::make_pair(minC, maxC);
+}
 
-    for (uint32_t k=startingLevel; k<n; ++k) {
-        verticesAtKIndices = verticesPerLevel.getNestedArrayView(k);
-        uint32_t nk = verticesAtKIndices.size();
-        for (uint32_t i=0; i<nk; ++i) {
-            uint32_t uIndex = verticesAtKIndices[i];
-            uint32_t uColour = vertexColours[uIndex];
-            if (uColour >= minC && uColour <= maxC) continue;
-            auto Nu = graph.N(uIndex);
-            auto Nru = graph.N(uIndex);
 
-            std::unordered_map<uint32_t, uint32_t> uColourAdjacentColourMap;
-            for (uint32_t vIndex : Nu) {
-                uint32_t vColour = vertexColours[vIndex];
-                if (vColour < minC && vColour > maxC) continue;
-                ++uColourAdjacentColourMap[vColour];
+std::string GraphColourer::describeVerticesPerLevel(
+    ArrayOfArraysInterface<uint32_t>& verticesPerLevel,
+    const ColouredGraph* graphForNewColoursPtr
+) {
+    const size_t levelCount = verticesPerLevel.getNumberOfNestedArrays();
+    std::string description;
+    for (size_t level = 0; level < levelCount; ++level) {
+        auto levelVertices = verticesPerLevel.getNestedArrayView(level);
+        if (levelVertices.size() == 0) continue;
+        description += "Level " + std::to_string(level) + ": ";
+        for (const uint32_t vIndex : levelVertices) {
+            description += std::to_string(vIndex);
+            if (graphForNewColoursPtr != nullptr) {
+                description +=
+                    " (new: " + std::to_string(graphForNewColoursPtr->getVertexColour(vIndex)) + ")";
             }
+            description += " ";
+        }
+        description += "\n";
+    }
+    return description;
+}
 
-            for (uint32_t wIndex : Nru) {
-                uint32_t wColour = vertexColours[wIndex];
-                if (wColour < minC && wColour > maxC) continue;
-                ++uColourAdjacentColourMap[wColour];
-            }
 
-            int64_t bestColour{-1}, bestColourScore{-1};
-            for (const auto& [c, cScore] : uColourAdjacentColourMap) {
-                if (cScore > static_cast<int64_t>(bestColourScore)) {
-                    bestColour = c;
-                    bestColourScore = cScore;
-                }
-            }
-
-            vertexColours[uIndex] = bestColour;
-            if (bestColour == -1) {
-                // TODO: Change it to become `minC` / `maxC` depending on interspring
-                // TODO: On second thoughts it probably doesn't matter.
-                vertexColours[uIndex] = minC;
-            }
+void GraphColourer::writeColoursIntoGraph(
+    ColouredGraph& graph,
+    ArrayOfArraysInterface<uint32_t>& verticesPerLevel,
+    const std::vector<uint32_t>& vertexColours
+) {
+    const size_t levelCount = verticesPerLevel.getNumberOfNestedArrays();
+    for (size_t level = 0; level < levelCount; ++level) {
+        auto levelVertices = verticesPerLevel.getNestedArrayView(level);
+        const size_t levelSize = levelVertices.size();
+        for (size_t i = 0; i < levelSize; ++i) {
+            const uint32_t vIndex = levelVertices[i];
+            graph.setVertexColour(vIndex, vertexColours[vIndex]);
         }
     }
+}
 
-    return std::make_pair(minC, maxC);
+
+std::pair<ArrayOfArrays<uint32_t>, ArrayOfArrays<Edge>> GraphColourer::findContainersForColour(
+    ColouredGraph& graph, uint32_t colour,
+    ArrayOfArraysInterface<uint32_t>& verticesPerLevel,
+    ArrayOfArraysInterface<Edge>& disputableEdgesPerLevel
+) {
+    const ColourHighlightScope highlight{graph, colour};
+    return {
+        graph_preprocessing::findEnabledVerticesFromErodingContainer(verticesPerLevel, graph),
+        graph_preprocessing::findEnabledDisputableEdgesFromErodingContainer(
+            disputableEdgesPerLevel, graph
+        )
+    };
 }
 
 
@@ -730,149 +742,79 @@ void GraphColourer::buildColourHierarchyRecursivelyRootedAtColour(
     std::vector<uint32_t>& vertexColours, 
     uint32_t leftRecursionLevels,
     ColourAcquireFunctionT&& colourAcquireFunction
-    // uint32_t colourOffset
 ) {
+    const uint32_t rootColour = colourHierarchyRoot.colour;
+    logging::log_trace([this, rootColour] {
+        return
+            "Building colour hierarchy recursively rooted at colour " 
+            + std::to_string(rootColour) + " for graph"
+            + logGraphIdFragment(m_optLogGraphId)
+            + "...";
+    });
+    logging::log_debug([this, rootColour, &verticesPerLevel] {
+        return
+            "Vertices for colour " 
+            + std::to_string(rootColour) + " for graph"
+            + logGraphIdFragment(m_optLogGraphId)
+            + " at the start for recursive colour hierarchy creation at that point are as follows: \n"
+            + describeVerticesPerLevel(verticesPerLevel, nullptr);
+    });
 
-    uint32_t rootColour = colourHierarchyRoot.colour;
-    logging::log_trace(
-        "Building colour hierarchy recursively rooted at colour " 
-        + std::to_string(rootColour) + " for graph"
-        + (m_optLogGraphId.has_value() ? (" with id = " + m_optLogGraphId.value()) : "")
-        + "..." 
-    );
+    uint32_t minC = 0;
+    uint32_t maxC = 0;
+    {
+        const ColourHighlightScope highlight{graph, rootColour};
+        const auto [startingLevelValid, startingLevel] = determineTheStartingLevel(
+            algorithmParams, verticesPerLevel, disputableEdgesPerLevel
+        );
+        logging::log_trace([this, rootColour, startingLevelValid, startingLevel] {
+            return
+                "Starting level for colour "
+                + std::to_string(rootColour) + " for graph"
+                + logGraphIdFragment(m_optLogGraphId)
+                + " is startingLevel = " + std::to_string(startingLevel) + 
+                (startingLevelValid ? " (valid)" : " (invalid)") + ".";
+        });
+        if (!startingLevelValid) return;
 
-    std::string verticesPerLevelStr = "";
-    uint32_t n = verticesPerLevel.getNumberOfNestedArrays();
-    for (uint32_t i=0; i<n; ++i) {
-        auto viewCI = verticesPerLevel.getNestedArrayView(i);
-        if (viewCI.size() == 0) continue;
-        verticesPerLevelStr += "Level " + std::to_string(i) + ": ";
-        for (uint32_t vIndex : viewCI) {
-            verticesPerLevelStr += std::to_string(vIndex) + " ";
-        }
-        verticesPerLevelStr += "\n";
-    }
-    logging::log_debug(
-        "Vertices for colour " 
-        + std::to_string(rootColour) + " for graph"
-        + (m_optLogGraphId.has_value() ? (" with id = " + m_optLogGraphId.value()) : "")
-        + " at the start for recursive colour hierarchy creation at that point are as follows: \n" +
-        verticesPerLevelStr 
-    );
-
-    graph.highlightColour(rootColour);
-    auto [startingLevelValid, startingLevel] = determineTheStartingLevel(
-        algorithmParams, verticesPerLevel, disputableEdgesPerLevel
-    );
-    logging::log_trace(
-        "Starting level for colour "
-        + std::to_string(rootColour) + " for graph"
-        + (m_optLogGraphId.has_value() ? (" with id = " + m_optLogGraphId.value()) : "")
-        + " is startingLevel = " + std::to_string(startingLevel) + 
-        (startingLevelValid ? " (valid)" : " (invalid)") + "." 
-    );
-    if (!startingLevelValid) {
-        graph.disableColourHighlighting();
-        return;
-    }
-    uint32_t minC, maxC;
-    
-    // Enable only that part of the graph is of `rootColour`
-    // static_cast<ColouredGraph&>(graph).disableAllVertices();
-    // size_t n, m;
-    // n = verticesPerLevel.getNumberOfNestedArrays();
-    // for (size_t i=0; i<n; ++i) {
-    //     auto arrayAtI = verticesPerLevel.getNestedArrayView(i);
-    //     m = arrayAtI.size();
-    //     for (size_t j=0; j<m; ++j) {
-    //         static_cast<ColouredGraph&>(graph).enableVertex(arrayAtI[j]);
-    //     }
-    // }
-
-    std::tie(minC, maxC) = applyGreedyColouring(
-        graph, algorithmParams, verticesPerLevel, 
-        startingLevel, vertexColours, 
-        std::forward<ColourAcquireFunctionT>(colourAcquireFunction), 
-        rootColour
-    );
-    graph.disableColourHighlighting();
-
-    n = verticesPerLevel.getNumberOfNestedArrays();
-    for (size_t i=0; i<n; ++i) {
-        auto arrayAtI = verticesPerLevel.getNestedArrayView(i);
-        uint32_t m = arrayAtI.size();
-        for (size_t j=0; j<m; ++j) {
-            uint32_t vIndex = arrayAtI[j];
-            graph.setVertexColour(vIndex, vertexColours[vIndex]);
-        }
+        std::tie(minC, maxC) = applyGreedyColouring(
+            graph, algorithmParams, verticesPerLevel, 
+            startingLevel, vertexColours, 
+            std::forward<ColourAcquireFunctionT>(colourAcquireFunction), 
+            rootColour
+        );
     }
 
-    std::string verticesPerLevelAfterRecolouring = "";
-    n = verticesPerLevel.getNumberOfNestedArrays();
-    for (uint32_t i=0; i<n; ++i) {
-        auto viewCI = verticesPerLevel.getNestedArrayView(i);
-        if (viewCI.size() == 0) continue;
-        verticesPerLevelAfterRecolouring += "Level " + std::to_string(i) + ": ";
-        for (uint32_t vIndex : viewCI) {
-            verticesPerLevelAfterRecolouring += std::to_string(vIndex) + " (new: " + std::to_string(graph.getVertexColour(vIndex)) + ") " ;
-        }
-        verticesPerLevelAfterRecolouring += "\n";
-    }
-    logging::log_debug(
-        "Vertices for colour " 
-        + std::to_string(rootColour) + " for graph"
-        + (m_optLogGraphId.has_value() ? (" with id = " + m_optLogGraphId.value()) : "")
-        + " after recolouring have been recoloured as follows: \n" +
-        verticesPerLevelAfterRecolouring 
-    );
+    writeColoursIntoGraph(graph, verticesPerLevel, vertexColours);
+    logging::log_debug([this, rootColour, &verticesPerLevel, &graph] {
+        return
+            "Vertices for colour " 
+            + std::to_string(rootColour) + " for graph"
+            + logGraphIdFragment(m_optLogGraphId)
+            + " after recolouring have been recoloured as follows: \n"
+            + describeVerticesPerLevel(verticesPerLevel, &graph);
+    });
 
-    size_t numberOfNewColoursM1 = maxC - minC;
-    uint32_t c = minC;
-    for (uint32_t i=0; i<=numberOfNewColoursM1; ++i) {
-        colourHierarchyRoot.addChild(c++);
+    const size_t firstChildIndex = colourHierarchyRoot.childrenPtrs.size();
+    for (uint32_t colour = minC; colour <= maxC; ++colour) {
+        colourHierarchyRoot.addChild(colour);
     }
-    if (c-1 != maxC) {
-        throw std::runtime_error{
-            "Graph Colourer error: min colour is not equal to max colour after incrementing in the loop"
-        };
-    }
-
-    // std::unique_ptr<ArrayOfArraysInterface<uint32_t>> verticesPerLevel = std::move(m_verticesPerLevel.value());
-    // std::unique_ptr<ArrayOfArraysInterface<Edge>> disputableEdgesPerLevel = std::move(m_disputableEdgesPerLevel.value());
-    // const auto& graph = *m_graph;
 
     if (--leftRecursionLevels == 0) return;
-    c = minC;
-    for (uint32_t i=0; i<=numberOfNewColoursM1; ++i) {
-        graph.highlightColour(c);
-        ArrayOfArrays<uint32_t> verticesPerLevelInC = _findEnabledVerticesFromErodingContainer(
-            verticesPerLevel, graph
+    for (uint32_t colour = minC; colour <= maxC; ++colour) {
+        auto [verticesPerLevelInC, disputableEdgesPerLevelInC] = findContainersForColour(
+            graph, colour, verticesPerLevel, disputableEdgesPerLevel
         );
-        ArrayOfArrays<Edge> disputableEdgesPerLevelInC _findEnabledDEdgesFromErodingContainer(
-            disputableEdgesPerLevel, graph
-        );
-        graph.disableColourHighlighting();
         buildColourHierarchyRecursivelyRootedAtColour(
             graph, 
             algorithmParams, 
             verticesPerLevelInC, 
             disputableEdgesPerLevelInC,
-            *colourHierarchyRoot.childrenPtrs[i], 
+            *colourHierarchyRoot.childrenPtrs[firstChildIndex + (colour - minC)], 
             vertexColours, 
             leftRecursionLevels,
             std::forward<ColourAcquireFunctionT>(colourAcquireFunction)
         );
-        ++c;
-
-        // Nested function calls will disable some of these vertices, so we need to manually reenable them
-        // if (i == numberOfNewColoursM1) continue;
-        // for (size_t i=0; i<n; ++i) {
-        //     auto arrayAtI = verticesPerLevel.getNestedArrayView(i);
-        //     uint32_t m = arrayAtI.size();
-        //     for (size_t j=0; j<m; ++j) {
-        //         static_cast<ColouredGraph&>(graph).enableVertex(arrayAtI[j]);
-        //     }
-        // }
     }
 }
 
@@ -885,12 +827,10 @@ void GraphColourer::instantlyRerouteOfferPacketsToPreds(
     std::vector<uint32_t>& Vkr
 ) {
 
-    #define _colourValid(_c, _minC, _maxC) (_c >= _minC && _c <= _maxC)
-    // if (vIndex == 8) std::cout << vIndex << " receives " << offeringVertexIndex << ", which has colour" << vertexColours[offeringVertexIndex] << "\n";
     vertexMailboxes[vIndex].receivedOfferPackets.emplace_back(offeringVertexIndex);
     for (const uint32_t uIndex : graph.NR(vIndex)) {
-        // if (vertexColours[uIndex] != 0 && graph.getVertex(uIndex).level <= k) {
-        if (_colourValid(vertexColours[uIndex], minValidColour, maxValidColour) 
+        const uint32_t uColour = vertexColours[uIndex];
+        if (uColour >= minValidColour && uColour <= maxValidColour
             && graph.getVertex(uIndex).level <= k) {
 
             if (uIndex == offeringVertexIndex) continue;
@@ -906,7 +846,6 @@ void GraphColourer::instantlyRerouteOfferPacketsToPreds(
             vertexMailboxes[uIndex].receivedOfferPackets.emplace_back(offeringVertexIndex);
         }
     }
-    #undef _colourValid
 }
 
 
@@ -915,26 +854,10 @@ void GraphColourer::fillColourHierarchyNodesVector(
     std::vector<ColourHierarchyNode*>& colourHierarchyNodes
 ) {
 
-    // std::cout << colourNode.colour << "\n";
     colourHierarchyNodes[colourNode.colour] = &colourNode;
     for (auto& childColourNodePtr : colourNode.childrenPtrs) {
         fillColourHierarchyNodesVector(*childColourNodePtr, colourHierarchyNodes);
     }
 }
-
-
-void countTheNumberOfColoursInColourHierarchyTree(
-    const GraphColourer::ColourHierarchyNode& colourHierarchyNode, 
-    uint32_t& outputNumberOfNodes
-) {
-    ++outputNumberOfNodes;
-    for (const auto& childNodePtr : colourHierarchyNode.childrenPtrs) {
-        countTheNumberOfColoursInColourHierarchyTree(*childNodePtr, outputNumberOfNodes);
-    }
-}
-
-#undef _underlyingValueNotNullptr
-#undef _findEnabledVerticesFromErodingContainer
-#undef _findEnabledDEdgesFromErodingContainer
 
 }

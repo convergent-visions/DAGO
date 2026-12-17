@@ -40,7 +40,6 @@ add_subdirectory(logging)
 add_subdirectory(utils)
 add_subdirectory(data-structures)
 add_subdirectory(graph-preprocessing)
-add_subdirectory(concurrency)
 # add_subdirectory(qap-solver)
 add_subdirectory(net)
 target_link_libraries(EGVB PRIVATE grpc_generated) # created in net/CMakeLists.txt
