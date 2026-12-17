@@ -1,11 +1,18 @@
+"""Greedy list heuristic standing in for an exact QAP solver.
+
+The backend never solves the quadratic assignment problem exactly. It sorts the
+non-zero flow cells by weight and glues the corresponding groups into chains,
+which is what these two functions do.
+"""
+
 from numbers import Number
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any
 
 import numpy as np
 
 try:
     from .computed_matrix import ComputedMatrix
-except ImportError as e:
+except ImportError:
     from computed_matrix import ComputedMatrix
 
 
@@ -16,8 +23,8 @@ class LinkedListElement:
         self._index = i
         self.list_ref = list_ref
         self.contents = contents
-        self.previous: "LinkedListElement" = previous_element
-        self.next: "LinkedListElement" = next_element
+        self.previous: LinkedListElement = previous_element
+        self.next: LinkedListElement = next_element
         if self.previous is not None:
             self.previous.next = self
         if self.next is not None:
@@ -36,10 +43,10 @@ class LinkedListElement:
 
 class NoRemovalLinkedList:
     def __init__(self):
-        self.contents_map: Dict[int, LinkedListElement] = {}
+        self.contents_map: dict[int, LinkedListElement] = {}
         self.head_offset = 0
-        self.head: Optional[LinkedListElement] = None
-        self.tail: Optional[LinkedListElement] = None
+        self.head: LinkedListElement | None = None
+        self.tail: LinkedListElement | None = None
 
     @property
     def size(self) -> int:
@@ -48,8 +55,8 @@ class NoRemovalLinkedList:
         return self.tail.index - self.head.index + 1
 
     def reverse(self) -> None:
-        previous_el: Optional[LinkedListElement] = None
-        current_el: Optional[LinkedListElement] = self.head
+        previous_el: LinkedListElement | None = None
+        current_el: LinkedListElement | None = self.head
         previous_head = self.head
         previous_tail = self.tail
 
@@ -116,7 +123,7 @@ class NoRemovalLinkedList:
                 node = node.next
                 j += 1
                 if j == 2 * other_size:
-                    exit()
+                    raise RuntimeError("Cycle detected while reindexing a merged chain")
 
         node = other_linked_list.head
         while node is not None:
@@ -170,7 +177,7 @@ class NoRemovalLinkedList:
         return self.__str__()
 
 
-def find_parent(x: int, parent_map: List[int]) -> int:
+def find_parent(x: int, parent_map: list[int]) -> int:
     r = x
     while parent_map[r] != r:
         r = parent_map[r]
@@ -183,7 +190,7 @@ def find_parent(x: int, parent_map: List[int]) -> int:
     return r
 
 
-def union(x: int, y: int, parent_map: List[int], rank_map: List[int]) -> int:
+def union(x: int, y: int, parent_map: list[int], rank_map: list[int]) -> None:
     px = find_parent(x, parent_map)
     py = find_parent(y, parent_map)
 
@@ -199,51 +206,40 @@ def union(x: int, y: int, parent_map: List[int], rank_map: List[int]) -> int:
         parent_map[px] = py
 
 
-# Experimental function, assuming that D[i, j] = |i-j|
-def calculate_acceptable_threshold_for_non_adjacent(n: int) -> int:
-    return 6 * max(0, n - 2)
-
-
-def calculate_value_for_non_adjacent(
-    remapping: List[int], F_matrix: np.ndarray, D_matrix: np.ndarray
-) -> int:
-    n = len(remapping)
-    non_zero_indices_collection: List[List[int]] = []
-    for i in range(n):
-        non_zero_indices_collection.append(np.where(F_matrix[i] > 0)[0])
-
-    non_adjacent_cum_value_after_remapping = 0
-    for i in range(n):
-        non_zero_indices_i = non_zero_indices_collection[i]
-        for j in non_zero_indices_i:
-            if abs(remapping[i] - remapping[j]) <= 1 or j < i:
-                continue
-            non_adjacent_cum_value_after_remapping += F_matrix[i, j] * D_matrix[i, j]
-
-    return non_adjacent_cum_value_after_remapping
-
-
-# Does not use D_matrix, assumes that for each i, j, k: |i-j| > |i-k| => D[i, j] > D[i, k]
-# Returns tuple (remapping, was_successful)
 def primitive_try_qap_solve(
     F_matrix: np.ndarray, D_matrix: ComputedMatrix
-) -> Tuple[Optional[List[int]], bool]:
+) -> tuple[list[int] | None, bool]:
+    """Orders a node's children when both ends of the row are free.
+
+    Sorts the non-zero cells of ``F_matrix`` by descending weight and glues the
+    groups they connect into chains, so that heavily connected groups end up
+    adjacent.
+
+    Args:
+        F_matrix (np.ndarray): Symmetric flow matrix; ``F[i, j]`` is the number
+            of edges between group ``i`` and group ``j``.
+        D_matrix (ComputedMatrix): The distance matrix. Never read: the cost
+            formulas below assume ``D[k, l] = |k - l|`` directly.
+
+    Returns:
+        tuple[list[int] | None, bool]: The new position of each group, and
+            whether the heuristic succeeded. The flag is currently always
+            ``True``.
+    """
     n = F_matrix.shape[0]
-    non_zero_F_cells: List[Tuple[int, int, Number]] = []
+    non_zero_F_cells: list[tuple[int, int, Number]] = []
     for i in range(n):
         for j in range(i + 1, n):
             if F_matrix[i, j] != 0:
                 non_zero_F_cells.append((i, j, F_matrix[i, j]))
 
     non_zero_F_cells.sort(key=lambda x: -x[-1])
-    no_removal_ll_sets: Set[NoRemovalLinkedList] = set()
-    # already_in_nrll_sets: List[bool] = [False for _ in range(n)]
-    parent: List[int] = [i for i in range(n)]
-    rank: List[int] = [1 for _ in range(n)]
-    mapped_elements: List[Optional[LinkedListElement]] = [None for _ in range(n)]
+    no_removal_ll_sets: set[NoRemovalLinkedList] = set()
+    parent: list[int] = list(range(n))
+    rank: list[int] = [1 for _ in range(n)]
+    mapped_elements: list[LinkedListElement | None] = [None for _ in range(n)]
 
-    for i, j, unused_value in non_zero_F_cells:
-        print(i, j, unused_value)
+    for i, j, _ in non_zero_F_cells:
         in_nrll_sets_i = mapped_elements[i] is not None
         in_nrll_sets_j = mapped_elements[j] is not None
 
@@ -297,12 +293,8 @@ def primitive_try_qap_solve(
                 for c, node_c in nrll_i.contents_map.items():
                     index_c = node_c.index
                     if F_matrix[x, c] != 0:
-                        print(f"x={x}, index_x={index_x}, c={c}, index_c={index_c}")
                         cum_sum_1 += (size_j - index_x + index_c) * int(F_matrix[x, c])
                         cum_sum_2 += (size_i - index_c + index_x) * int(F_matrix[x, c])
-
-            print(f"cum sum 1 = {cum_sum_1}, nrll_j = {nrll_j}")
-            print(f"cum sum 2 = {cum_sum_2}, nrll_j = {nrll_j}")
 
             nrll_j.reverse()
             for x, node_x in nrll_j.contents_map.items():
@@ -310,28 +302,26 @@ def primitive_try_qap_solve(
                 for c, node_c in nrll_i.contents_map.items():
                     index_c = node_c.index
                     if F_matrix[x, c] != 0:
-                        print(f"x={x}, index_x={index_x}, c={c}, index_c={index_c}")
                         cum_sum_3 += (size_j - index_x + index_c) * int(F_matrix[x, c])
                         cum_sum_4 += (size_i - index_c + index_x) * int(F_matrix[x, c])
 
-            print(f"cum sum 3 = {cum_sum_3}, nrll_j = {nrll_j}")
-            print(f"cum sum 4 = {cum_sum_4}, nrll_j = {nrll_j}")
-
             cum_sum_min = min(cum_sum_1, cum_sum_2, cum_sum_3, cum_sum_4)
-            if cum_sum_min == cum_sum_1 or cum_sum_min == cum_sum_2:
+            if cum_sum_min in (cum_sum_1, cum_sum_2):
                 nrll_j.reverse()
 
-            if cum_sum_min == cum_sum_1 or cum_sum_min == cum_sum_3:
+            # NOTE: the bordered variant below tests (cum_sum_2, cum_sum_3)
+            # here instead. The two disagree on which side wins, which is why
+            # these functions mirror each other's output. Changing either one
+            # changes the layout, so both are left as they are.
+            if cum_sum_min in (cum_sum_1, cum_sum_3):
                 nrll_i.merge_another_onto_head(nrll_j)
             else:
                 nrll_i.merge_another_onto_tail(nrll_j)
 
             union(i, j, parent_map=parent, rank_map=rank)
 
-        print(no_removal_ll_sets)
-
-    explored_nrlls_parent: Set[int] = set()
-    remapping: List[int] = [0 for _ in range(n)]
+    explored_nrlls_parent: set[int] = set()
+    remapping: list[int] = [0 for _ in range(n)]
     counter = 0
     for i in range(n):
         mapped_element_i = mapped_elements[i]
@@ -353,30 +343,44 @@ def primitive_try_qap_solve(
             counter += 1
             node = node.next
 
-    # Not sure if 4 is okay, should be at least 3, but for now experimenting with 4
-    if n <= 4:
-        return remapping, True
     return remapping, True
 
 
-# Does not use D_matrix, assumes that for each i, j, k: |i-j| > |i-k| => D[i, j] > D[i, k]
-# Returns tuple (remapping, was_successful)
 def primitve_try_qap_solve_with_borders_fixed(
     F_matrix: np.ndarray, D_matrix: ComputedMatrix
-) -> Tuple[Optional[List[int]], bool]:
+) -> tuple[list[int] | None, bool]:
+    """Orders a node's children between two fixed border groups.
+
+    Sorts the non-zero cells of ``F_matrix`` by descending weight and glues the
+    groups they connect into chains, so that heavily connected groups end up
+    adjacent.
+
+    Args:
+        F_matrix (np.ndarray): Symmetric flow matrix; ``F[i, j]`` is the number
+            of edges between group ``i`` and group ``j``.
+            The last two rows and columns are the artificial left and right
+            border groups, which stay at the ends of the result.
+        D_matrix (ComputedMatrix): The distance matrix. Never read: the cost
+            formulas below assume ``D[k, l] = |k - l|`` directly.
+
+    Returns:
+        tuple[list[int] | None, bool]: The new position of each group, and
+            whether the heuristic succeeded. The flag is currently always
+            ``True``.
+    """
     n = F_matrix.shape[0] - 2
     lb, rb = n, n + 1
 
-    non_zero_F_cells: List[Tuple[int, int, Number]] = []
+    non_zero_F_cells: list[tuple[int, int, Number]] = []
     for i in range(n + 2):
         for j in range(i + 1, n + 2):
             if F_matrix[i, j] != 0:
                 non_zero_F_cells.append((i, j, F_matrix[i, j]))
 
     non_zero_F_cells.sort(key=lambda x: -x[-1])
-    parent: List[int] = [i for i in range(n + 2)]
-    rank: List[int] = [1 for _ in range(n + 2)]
-    mapped_elements: List[Optional[LinkedListElement]] = [None for _ in range(n + 2)]
+    parent: list[int] = list(range(n + 2))
+    rank: list[int] = [1 for _ in range(n + 2)]
+    mapped_elements: list[LinkedListElement | None] = [None for _ in range(n + 2)]
 
     nrll_lb = NoRemovalLinkedList()
     nrll_lb.add_first(lb)
@@ -386,7 +390,7 @@ def primitve_try_qap_solve_with_borders_fixed(
     nrll_rb.add_last(rb)
     mapped_elements[rb] = nrll_rb.head
 
-    all_nrlls: Set[NoRemovalLinkedList] = set()
+    all_nrlls: set[NoRemovalLinkedList] = set()
     all_nrlls.add(nrll_lb)
     all_nrlls.add(nrll_rb)
 
@@ -403,7 +407,8 @@ def primitve_try_qap_solve_with_borders_fixed(
 
         # We want i to always signify the border nrll if only one denotes border nrll,
         # so we switch values around
-        if pj == plb or pj == prb:  # Here we know that only pj signifies a border set
+        # Here we know that only pj signifies a border set
+        if pj in (plb, prb):
             i, j, pi, pj = j, i, pj, pi
 
         in_nrll_sets_i = mapped_elements[i] is not None
@@ -512,10 +517,12 @@ def primitve_try_qap_solve_with_borders_fixed(
                             )
 
                 cum_sum_min = min(cum_sum_1, cum_sum_2, cum_sum_3, cum_sum_4)
-                if cum_sum_min == cum_sum_1 or cum_sum_min == cum_sum_2:
+                if cum_sum_min in (cum_sum_1, cum_sum_2):
                     nrll_j.reverse()
 
-                if cum_sum_min == cum_sum_2 or cum_sum_min == cum_sum_3:
+                # NOTE: differs from primitive_try_qap_solve on purpose only in
+                # the sense that nobody has reconciled them; see the note there.
+                if cum_sum_min in (cum_sum_2, cum_sum_3):
                     nrll_i.merge_another_onto_head(nrll_j)
                 else:
                     nrll_i.merge_another_onto_tail(nrll_j)
@@ -523,10 +530,10 @@ def primitve_try_qap_solve_with_borders_fixed(
                 union(i, j, parent_map=parent, rank_map=rank)
 
     plb, prb = find_parent(lb, parent_map=parent), find_parent(rb, parent_map=parent)
-    explored_nrlls_parent: Set[int] = set()
+    explored_nrlls_parent: set[int] = set()
     explored_nrlls_parent.add(plb)
     explored_nrlls_parent.add(prb)
-    remapping: List[int] = [0 for _ in range(n)]
+    remapping: list[int] = [0 for _ in range(n)]
     counter = 0
 
     node_lb = nrll_lb.head
