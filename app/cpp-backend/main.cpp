@@ -1,8 +1,12 @@
+#include <array>
+#include <csignal>
 #include <iostream>
-#include <cmath>
-#include <boost/program_options.hpp>
-#include <signal.h>
+#include <limits>
+#include <stdexcept>
+#include <string>
 #include <thread>
+#include <utility>
+#include <boost/program_options.hpp>
 #include <grpcpp/server_builder.h>
 
 #include "data-structures/Graph.h"
@@ -15,9 +19,6 @@
 #include "net/Grpc_Layout_Service.hpp"
 #include "algorithms/algorithm_params_creation.hpp"
 
-#define EPS_FOR_SIGNUM 1e-6
-#define _signum(_x) ((std::abs(_x) < EPS_FOR_SIGNUM ? 0 : (_x < 0 ? -1 : 1)))
-
 using namespace data_structures;
 using namespace graph_preprocessing;
 using namespace algorithms;
@@ -26,7 +27,10 @@ using namespace net;
 
 namespace po = boost::program_options;
 
-bool* mainProcessRunningPtr;
+/// @brief The signal that asked the service to stop, or zero while it should run.
+/// @details volatile sig_atomic_t because a signal handler writes it, and that is the
+///          one type the standard lets a handler touch.
+volatile std::sig_atomic_t g_stopSignalNumber = 0;
 
 po::options_description createOptionsDescription() {
   po::options_description desc("Allowed options");
@@ -44,61 +48,47 @@ po::options_description createOptionsDescription() {
 }
 
 
+/// @brief Reports the first required option the command line left out.
 bool checkIfRequiredParamMissing(const po::variables_map& vm) {
-  if (vm.count("ls_ip_addr") != 1) {
-    std::cerr << "Layout service ip address not specified\n";
-    return true;
-  }
-  
-  if (vm.count("ls_port") != 1) {
-    std::cerr << "Layout service port not specified\n";
-    return true;
-  }
+  constexpr std::array<std::pair<const char*, const char*>, 6> requiredParams{{
+    {"ls_ip_addr", "Layout service ip address"},
+    {"ls_port", "Layout service port"},
+    {"ls_min_tp_size", "Min size of grpc layout service pool"},
+    {"ls_max_tp_size", "Max size of grpc layout service pool"},
+    {"console_logging_level", "Console logging level"},
+    {"file_logging_level", "File logging level"},
+  }};
 
-  if (vm.count("ls_min_tp_size") != 1) {
-    std::cerr << "Min size of grpc layout service pool not specified\n";
+  for (const auto& [optionName, descriptionForError] : requiredParams) {
+    if (vm.count(optionName) == 1) continue;
+    std::cerr << descriptionForError << " not specified\n";
     return true;
   }
-
-  if (vm.count("ls_max_tp_size") != 1) {
-    std::cerr << "Max size of grpc layout service pool not specified\n";
-    return true;
-  }
-
-  if (vm.count("console_logging_level") != 1) {
-    std::cerr << "Console logging level not specified\n";
-    return true;
-  }
-
-  if (vm.count("file_logging_level") != 1) {
-    std::cerr << "File logging level not specified\n";
-    return true;
-  }
-
   return false;
 }
 
 
-void handleSigTStp(int sigtstp) {
-  logging::log_info("Received SIGTSTP, will attempt to close the service...");
-  // Only the flag is set here: grpc::Server::Shutdown is not safe to call from a
-  // signal handler. The main loop sees the flag and shuts the server down itself.
-  *mainProcessRunningPtr = false;
-}
-
-
-void handleSigint(int sigint) {
-  logging::log_info("Received SIGINT, will attempt to close the service...");
-  // See handleSigTStp: the shutdown itself belongs to the main loop, not here.
-  *mainProcessRunningPtr = false;
+/// @brief Records which signal asked the service to stop, and nothing else.
+/// @details Neither logging nor grpc::Server::Shutdown may be called from a signal
+///          handler: both allocate and take locks, and a signal arriving while the
+///          main thread holds the log mutex would deadlock. The main loop sees this
+///          flag, logs the signal and shuts the server down itself.
+void requestServiceStop(int signalNumber) {
+  g_stopSignalNumber = signalNumber;
 }
 
 
 int main(int argc, char** argv) {
-  auto desc = createOptionsDescription();
+  const auto desc = createOptionsDescription();
   po::variables_map vm;
-  po::store(po::parse_command_line(argc, argv, desc), vm);
-  po::notify(vm);
+  try {
+    po::store(po::parse_command_line(argc, argv, desc), vm);
+    po::notify(vm);
+  } catch (const std::exception& error) {
+    // Without this an unknown or malformed option left main through std::terminate.
+    std::cerr << "Could not read the command line: " << error.what() << "\n";
+    return 1;
+  }
 
   if (vm.count("help")) {
     std::cout << desc << "\n";
@@ -107,27 +97,35 @@ int main(int argc, char** argv) {
 
   if (checkIfRequiredParamMissing(vm)) return 1;
 
-  std::string layoutServiceIpAddress;
-  int layoutServicePort;
-  size_t minLayoutServiceThreadPoolSize;
-  size_t maxLayoutServiceThreadPoolSize;
+  const auto layoutServiceIpAddress = vm["ls_ip_addr"].as<std::string>();
+  const auto layoutServicePort = vm["ls_port"].as<int>();
+  const auto minPollersOption = vm["ls_min_tp_size"].as<int>();
+  const auto maxPollersOption = vm["ls_max_tp_size"].as<int>();
 
-  layoutServiceIpAddress = vm["ls_ip_addr"].as<std::string>();
-  layoutServicePort = vm["ls_port"].as<int>();
-  minLayoutServiceThreadPoolSize = vm["ls_min_tp_size"].as<int>();
-  maxLayoutServiceThreadPoolSize = vm["ls_max_tp_size"].as<int>();
+  // Read as int and used as sizes, so a negative one would turn into a huge count.
+  if (minPollersOption < 0 || maxPollersOption < 0) {
+    std::cerr << "Invalid values for thread pool size specification: neither may be negative\n";
+    return 1;
+  }
+  if (minPollersOption > maxPollersOption) {
+    std::cerr << "Invalid values for thread pool size specification: min cannot be greater than max\n";
+    return 1;
+  }
+  const auto minLayoutServiceThreadPoolSize = static_cast<size_t>(minPollersOption);
+  const auto maxLayoutServiceThreadPoolSize = static_cast<size_t>(maxPollersOption);
 
   uint32_t maxColouringDepth = 1;
   if (vm.count("max_colouring_depth") != 0) {
-    std::string maxColouringDepthStr = vm["max_colouring_depth"].as<std::string>();
-    maxColouringDepth = (maxColouringDepthStr == "MAX") 
-      ? std::numeric_limits<uint32_t>::max()
-      : std::stoi(maxColouringDepthStr);
-  }
-
-  if (minLayoutServiceThreadPoolSize > maxLayoutServiceThreadPoolSize) {
-    std::cerr << "Invalid values for thread pool size specification: min cannot be greater than max";
-    return 1;
+    const auto maxColouringDepthStr = vm["max_colouring_depth"].as<std::string>();
+    try {
+      maxColouringDepth = (maxColouringDepthStr == "MAX")
+        ? std::numeric_limits<uint32_t>::max()
+        : static_cast<uint32_t>(std::stoi(maxColouringDepthStr));
+    } catch (const std::exception&) {
+      std::cerr << "Invalid value for max_colouring_depth: " << maxColouringDepthStr
+        << " is neither MAX nor a number\n";
+      return 1;
+    }
   }
 
   logging::initLogging(
@@ -141,8 +139,8 @@ int main(int argc, char** argv) {
     + std::to_string(layoutServicePort) + "..." 
   );
 
-  signal(SIGTSTP, handleSigTStp);
-  signal(SIGINT, handleSigint);
+  std::signal(SIGTSTP, requestServiceStop);
+  std::signal(SIGINT, requestServiceStop);
 
   GrpcLayoutService grpcLayoutService(
     createDefaultGraphColourerAlgParams(), 
@@ -178,19 +176,22 @@ int main(int argc, char** argv) {
     grpcServer->Wait();
   });
   
-  bool grpcServerRunning = true;
-  mainProcessRunningPtr = &grpcServerRunning;
-  while (grpcServerRunning) {
+  while (g_stopSignalNumber == 0) {
     std::this_thread::sleep_for(std::chrono::milliseconds(500));
   }
 
-  grpcServer->Shutdown();
-  grpcServerThread.join();
-
+  // Logged here rather than in the handler, which may not log at all.
+  logging::log_info(
+    "Received signal " + std::to_string(g_stopSignalNumber)
+    + ", will attempt to close the service..."
+  );
   logging::log_info(
     "Shutting down grpc server on " + layoutServiceIpAddress + ":"
     + std::to_string(layoutServicePort) + "..." 
   );
+
+  grpcServer->Shutdown();
+  grpcServerThread.join();
 
   logging::log_info(
     "Shut down grpc server on " + layoutServiceIpAddress + ":"
@@ -199,6 +200,3 @@ int main(int argc, char** argv) {
 
   return 0;
 }
-
-#undef EPS_FOR_SIGNUM
-#undef _signum
