@@ -1,5 +1,7 @@
 #include "Layout_Drawer.h"
 
+#include "../utils/signum.hpp"
+
 #include <limits>
 #include <execution>
 #include <random>
@@ -11,19 +13,12 @@ namespace algorithms {
 
 namespace {
 
-constexpr double EPS_FOR_SIGNUM = 1e-6;
 constexpr size_t MIN_ARR_SIZE_TO_SORT_WITH_MULTITHREADING = 80;
 
 /// @brief Adds the X and Y contributions to the accumulated force.
 void accumulateInterspring(CartesianCoords& total, const CartesianCoords& contribution) {
     total.first += contribution.first;
     total.second += contribution.second;
-}
-
-/// @brief Returns the sign of a value, reading anything below the epsilon as zero.
-int signum(double value) {
-    if (std::abs(value) < EPS_FOR_SIGNUM) return 0;
-    return value < 0 ? -1 : 1;
 }
 
 /// @brief Returns the vertex a colour hierarchy node is rooted at.
@@ -949,7 +944,7 @@ double LayoutDrawer::findXPositionForVertex(
 
     if (FCollectionV.empty()) {
         const double FInterspringX = m_cumFInterspring.dataAtOr(vIndex, {0, 0}).first;
-        return clampToBox((boxWidth - m_algorithmParams.marginPadding) * signum(FInterspringX));
+        return clampToBox((boxWidth - m_algorithmParams.marginPadding) * utils::signum(FInterspringX));
     }
     if (skipAddingNoise) {
         return m_layoutPositions[FCollectionV.FcsVertexIndices.front()].first + 1e-12;
