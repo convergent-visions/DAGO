@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <sstream>
+#include <stdexcept>
 #include <string_view>
 #include <thread>
 #include <vector>
@@ -286,19 +287,28 @@ void pushLayoutToFirstQuarterOfCartesianSpace(
 /// @brief Copies the request's edges out and works out how many vertices they need.
 /// @details The count starts at the request's own num_vertices and grows to cover any
 ///          endpoint beyond it.
-/// @warning An endpoint equal to the largest representable index makes `endpoint + 1`
-///          wrap to zero, so the count does not grow to cover it while the edge is
-///          still stored. The graph built from the result then indexes its adjacency
-///          list out of bounds. Nothing here rejects such a request.
+/// @throws std::runtime_error if an endpoint is too large for any vertex count to cover
+///         it. The count is worked out in 64 bits for that reason: computing
+///         `endpoint + 1` in 32 bits wraps to zero at the largest representable index,
+///         which left the count too small while the edge was still stored, and the
+///         graph built from that pair then wrote outside its adjacency list. One such
+///         request segfaulted the service.
 uint32_t collectEdgesFromRequest(const EdgeList& request, data_structures::ArgEdgeList& edges) {
     edges.reserve(request.edges_size());
 
     uint32_t numberOfVertices = request.num_vertices();
     for (const auto& edge : request.edges()) {
-        const auto source = edge.srcvertexindex();
-        const auto destination = edge.destvertexindex();
-        numberOfVertices = std::max(numberOfVertices, source + 1);
-        numberOfVertices = std::max(numberOfVertices, destination + 1);
+        const uint32_t source = edge.srcvertexindex();
+        const uint32_t destination = edge.destvertexindex();
+        const uint32_t largestEndpoint = std::max(source, destination);
+        const uint64_t verticesNeeded = static_cast<uint64_t>(largestEndpoint) + 1;
+        if (verticesNeeded > std::numeric_limits<uint32_t>::max()) {
+            throw std::runtime_error{
+                "Layout service error: edge endpoint " + std::to_string(largestEndpoint)
+                + " is too large for any vertex count to cover"
+            };
+        }
+        numberOfVertices = std::max(numberOfVertices, static_cast<uint32_t>(verticesNeeded));
         edges.emplace_back(source, destination);
     }
     return numberOfVertices;
