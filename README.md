@@ -69,6 +69,14 @@ For a server deployment, copy `.env.example` to `.env`, configure the deployment
 docker compose -f docker-compose.prod.yml --env-file .env up -d --build
 ```
 
+## Development setup
+
+To enable automatic formatting and linting hooks (`pre-commit`) before each commit, run once after cloning:
+
+```bash
+./scripts/setup.sh
+```
+
 ## Licenses and attribution
 
 Everything DAGO bundles is permissively licensed, mostly MIT and ISC. Both
