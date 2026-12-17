@@ -22,22 +22,24 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
         with:
           python-version: ${{ matrix.python-version }}
 
       - name: Install Python test and lint dependencies
         run: |
-          python -m pip install --upgrade pip
-          pip install ruff pytest numpy scipy networkx werkzeug
+          uv venv --python ${{ matrix.python-version }}
+          uv pip install \
+            -r app/cpp-backend/py_qap_solving_scripts/pyproject.toml \
+            --group app/python-backend/pyproject.toml:test
 
       - name: Lint Python backend and QAP scripts
-        run: ruff check app/python-backend app/cpp-backend/py_qap_solving_scripts
+        run: .venv/bin/ruff check app/python-backend app/cpp-backend/py_qap_solving_scripts
 
       - name: Run Python unit and QAP regression tests
         run: |
-          pytest -v \
+          .venv/bin/pytest -v \
             app/cpp-backend/py_qap_solving_scripts/primitive_try_qap_solve_test.py \
             app/python-backend/tests
 

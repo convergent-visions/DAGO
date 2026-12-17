@@ -77,6 +77,15 @@ To enable automatic formatting and linting hooks (`pre-commit`) before each comm
 ./scripts/setup.sh
 ```
 
+To run the Python linter and test suite locally with [`uv`](https://docs.astral.sh/uv/):
+
+```bash
+uv venv
+uv pip install -r app/cpp-backend/py_qap_solving_scripts/pyproject.toml --group app/python-backend/pyproject.toml:test
+.venv/bin/ruff check app/python-backend app/cpp-backend/py_qap_solving_scripts
+.venv/bin/pytest -v app/cpp-backend/py_qap_solving_scripts/primitive_try_qap_solve_test.py app/python-backend/tests
+```
+
 ## Licenses and attribution
 
 Everything DAGO bundles is permissively licensed, mostly MIT and ISC. Both

@@ -1,5 +1,7 @@
 FROM ubuntu:22.04
 
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
+
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -9,12 +11,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     protobuf-compiler-grpc libgrpc-dev libgrpc++-dev \
     build-essential \
     dos2unix \
-    python3 python3-pip \
+    python3 \
     && rm -rf /var/lib/apt/lists/*
 
-RUN pip3 install --no-cache-dir numpy gurobipy scipy
-
 WORKDIR /app
+
+COPY py_qap_solving_scripts/pyproject.toml /app/py_qap_solving_scripts/pyproject.toml
+RUN uv pip install --system --break-system-packages --no-cache \
+    -r /app/py_qap_solving_scripts/pyproject.toml
+
 COPY . .
 
 RUN find /app -type f -exec dos2unix {} + && \

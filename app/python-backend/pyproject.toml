@@ -1,0 +1,34 @@
+[project]
+name = "dago-python-backend"
+version = "0.1.0"
+description = "DAGO Flask API and graph processing backend"
+requires-python = ">=3.10"
+# graph-tool is provided by the base Docker image via --system-site-packages.
+dependencies = [
+    "flask",
+    "flask-cors",
+    "goatools",
+    "grpcio",
+    "grpcio-tools",
+    "gunicorn",
+    "networkx",
+    "numpy",
+    "obonet",
+    "protobuf",
+    "pymongo",
+    "python-dotenv",
+]
+
+[dependency-groups]
+test = [
+    "networkx",
+    "numpy",
+    "pytest",
+    "ruff",
+    "scipy",
+    "werkzeug",
+]
+dev = [
+    { include-group = "test" },
+    "pre-commit",
+]

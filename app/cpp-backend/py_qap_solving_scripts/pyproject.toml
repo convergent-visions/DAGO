@@ -1,0 +1,15 @@
+[project]
+name = "dago-qap-solver-scripts"
+version = "0.1.0"
+description = "Python QAP colour-ordering heuristic invoked by the DAGO C++ layout service"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy",
+    "scipy",
+]
+
+[project.optional-dependencies]
+# Disabled by default due to Gurobi licensing restrictions.
+gurobi = [
+    "gurobipy",
+]
