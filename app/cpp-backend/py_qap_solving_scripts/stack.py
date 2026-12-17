@@ -1,21 +1,40 @@
-from typing import Any, List, TypeVar
+"""A minimal LIFO stack, used while parsing the indented colour hierarchy."""
+
+from typing import Generic, TypeVar
+
+ElementT = TypeVar("ElementT")
 
 
-class Stack:
-    def __init__(self):
-        self.stack: List[Any] = []
+class Stack(Generic[ElementT]):
+    """A last-in, first-out stack backed by a list.
 
-    def emplace(self, new_element: Any) -> None:
-        self.stack.append(new_element)
+    Note:
+        The parser is the only caller, and it never pops an empty stack: an
+        underflow means the input hierarchy was malformed, and the resulting
+        ``IndexError`` is meant to surface rather than be swallowed.
+    """
 
-    def peek_top(self) -> Any:
-        return self.stack[-1]
+    __slots__ = ("_elements",)
 
-    def pop(self) -> Any:
-        return self.stack.pop()
+    def __init__(self) -> None:
+        self._elements: list[ElementT] = []
 
-    def empty(self) -> None:
-        self.stack = []
+    def emplace(self, new_element: ElementT) -> None:
+        """Pushes an element onto the top of the stack."""
+        self._elements.append(new_element)
 
-    def is_empty(self) -> bool:
-        return len(self.stack) > 0
+    def peek_top(self) -> ElementT:
+        """Returns the top element without removing it.
+
+        Raises:
+            IndexError: If the stack is empty.
+        """
+        return self._elements[-1]
+
+    def pop(self) -> ElementT:
+        """Removes the top element and returns it.
+
+        Raises:
+            IndexError: If the stack is empty.
+        """
+        return self._elements.pop()

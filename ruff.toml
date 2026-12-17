@@ -1,0 +1,19 @@
+# Matches the pre-commit toolchain: black's 88 columns and isort's black profile.
+line-length = 88
+target-version = "py310"
+
+[lint]
+select = [
+    "E",    # pycodestyle errors
+    "W",    # pycodestyle warnings
+    "F",    # pyflakes
+    "I",    # isort
+    "UP",   # pyupgrade
+    "B",    # flake8-bugbear
+    "C4",   # flake8-comprehensions
+    "SIM",  # flake8-simplify
+    "RUF",  # ruff-specific
+]
+
+[lint.per-file-ignores]
+"research_scipts/legacy-layout-prototype/*" = ["ALL"]
