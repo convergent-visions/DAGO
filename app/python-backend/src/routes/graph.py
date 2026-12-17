@@ -1,12 +1,15 @@
+"""Graph lifecycle, layout recomputation, session, and persistence endpoints."""
+
+from __future__ import annotations
+
 import io
 import json
-from typing import Any, Dict, Optional
+from typing import Any
 
 import graph_tool as gt
 from flask import Blueprint, Response, jsonify, redirect, request, stream_with_context
 from graph_utils import (
     build_gt_graph_from_graph_dict,
-    convert_to_json_parsable_representation,
     filter_graph_by_root,
     load_graph_from_uploaded_file,
 )
@@ -18,35 +21,136 @@ from routes.graph_data import (
     extract_graph_config,
     linearized_layout_to_pairs,
     normalize_canvas_positions,
+    serialize_vertex_properties,
 )
 from routes.helpers import (
-    EMPTY_PROPERTY_FIELD,
-    build_response_json_string_for_make_graph_structure_req,
     extract_vertex_names,
     get_db_manager,
     get_graph_storage,
     get_layout_service_config,
     get_logger,
+    linearize_graph_layout_and_links,
 )
 from werkzeug.datastructures import FileStorage
 
 graph_bp = Blueprint("graph", __name__)
 
+_SUPPORTED_LAYOUT_TYPES = frozenset({"radial", "hierarchical"})
+_SAVE_ADDITIONAL_CONFIG_KEYS = (
+    "point_size",
+    "space_size",
+    "group_name",
+    "favorites",
+    "comments",
+)
+_ALLOWED_CONFIG_UPDATE_FIELDS = frozenset(
+    {
+        "favorites",
+        "comments",
+        "favorite_add",
+        "favorite_remove",
+        "comment_add",
+        "comment_remove",
+        "vertices",
+        "name",
+    }
+)
+
 
 def _progress_event(
     stage: str,
     message: str,
-    data: Optional[Dict[str, Any]] = None,
+    data: dict[str, Any] | None = None,
 ) -> str:
-    event = {
+    event: dict[str, Any] = {
         "stage": stage,
         "message": message,
     }
-
     if data is not None:
         event["data"] = data
-
     return json.dumps(event) + "\n"
+
+
+def _parse_json_object_request() -> (
+    tuple[dict[str, Any] | None, tuple[Any, int] | None]
+):
+    """Parses the request JSON body and ensures it is a JSON object."""
+    try:
+        data = request.get_json(force=True) or {}
+    except Exception:
+        return None, (jsonify({"error": "Invalid JSON"}), 400)
+
+    if not isinstance(data, dict):
+        return None, (jsonify({"error": "JSON body must be an object"}), 400)
+    return data, None
+
+
+def _is_valid_node_index(value: Any, num_vertices: int) -> bool:
+    return (
+        isinstance(value, int)
+        and not isinstance(value, bool)
+        and 0 <= value < num_vertices
+    )
+
+
+def _validate_save_graph_payload(data: Any, num_vertices: int) -> str | None:
+    """Validates ``/save_graph`` request body; returns an error message or ``None``."""
+    if (
+        not isinstance(data, dict)
+        or "canvas_positions" not in data
+        or "links" not in data
+    ):
+        return "Canvas positions and links are required"
+
+    # Omitted annotations remain unchanged; explicit empty lists clear them.
+    for field in ("favorites", "comments"):
+        if field in data and not isinstance(data[field], list):
+            return f"{field} must be a list"
+
+    if "favorites" in data and not all(
+        _is_valid_node_index(index, num_vertices) for index in data["favorites"]
+    ):
+        return "favorites must contain valid node indices"
+
+    if "comments" in data and not all(
+        isinstance(comment, dict)
+        and _is_valid_node_index(comment.get("nodeIndex"), num_vertices)
+        for comment in data["comments"]
+    ):
+        return "comments must contain valid node references"
+
+    if data.get("group_name") is not None and data.get("group_password") is None:
+        return "Group password is required"
+
+    return None
+
+
+def _compute_and_format_layout(
+    G_gt: gt.Graph,
+    layout_type: str,
+    *,
+    category: str | None = None,
+    layout_overrides: dict[str, float] | None = None,
+) -> tuple[list[float], list[int], list[str], float, bool]:
+    """Runs layout computation, normalization, linearization, and name extraction."""
+    logger = get_logger()
+    layout_host, layout_port = get_layout_service_config()
+
+    canvas_positions, fallback_used = compute_layout(
+        G_gt,
+        layout_type,
+        layout_host,
+        layout_port,
+        logger,
+        category=category,
+        layout_overrides=layout_overrides,
+    )
+    canvas_positions, space_size = normalize_canvas_positions(canvas_positions)
+    transformed_positions, links = linearize_graph_layout_and_links(
+        G_gt=G_gt, canvas_positions=canvas_positions
+    )
+    names = extract_vertex_names(G_gt)
+    return transformed_positions, links, names, space_size, fallback_used
 
 
 @graph_bp.route("/session_keepalive", methods=["POST"])
@@ -71,7 +175,9 @@ def get_node_information(graph_uuid: str, node_id: int):
     storage = get_graph_storage()
 
     logger.info(
-        f"Received call on endpoint /node/<graph_uuid={graph_uuid}>/<node_id={node_id}>."
+        "Received call on endpoint /node/<graph_uuid=%s>/<node_id=%s>.",
+        graph_uuid,
+        node_id,
     )
     try:
         graph_info = storage.get_graph_data_for_id(graph_uuid)
@@ -80,38 +186,30 @@ def get_node_information(graph_uuid: str, node_id: int):
         return jsonify({}), 404
 
     G_gt = graph_info["graph"]
-    all_vertex_properties = G_gt.vertex_properties.keys()
     v = G_gt.vertex(node_id)
-
-    m: Dict[str, Any] = {}
-    for p in all_vertex_properties:
-        val = G_gt.vertex_properties[p][v]
-        if val == EMPTY_PROPERTY_FIELD:
-            continue
-        try:
-            parsed_val = json.loads(val)
-            m[p] = parsed_val
-        except (json.JSONDecodeError, TypeError):
-            m[p] = convert_to_json_parsable_representation(val)
-
-    logger.info(
-        f"Data returned on endpoint call /node/<graph_uuid={graph_uuid}>/<node_id={node_id}>: "
-        + str(m)
+    metadata = serialize_vertex_properties(
+        list(G_gt.vertex_properties.items()), v, parse_json_strings=True
     )
 
-    return jsonify(m), 200
+    logger.info(
+        "Data returned on endpoint call /node/<graph_uuid=%s>/<node_id=%s>: %s",
+        graph_uuid,
+        node_id,
+        metadata,
+    )
+    return jsonify(metadata), 200
 
 
 @graph_bp.route("/node_index/<string:graph_uuid>/<string:node_name>", methods=["GET"])
 def get_node_index(graph_uuid: str, node_name: str):
-    """
-    Returns the index of the node with the given name in the specified graph.
-    """
+    """Returns the index of the node with the given name in the specified graph."""
     logger = get_logger()
     storage = get_graph_storage()
 
     logger.info(
-        f"Received call on endpoint /node_index/<graph_uuid={graph_uuid}>/<node_name={node_name}>"
+        "Received call on endpoint /node_index/<graph_uuid=%s>/<node_name=%s>",
+        graph_uuid,
+        node_name,
     )
 
     try:
@@ -126,8 +224,9 @@ def get_node_index(graph_uuid: str, node_name: str):
     if name_prop is None:
         return jsonify({"error": "Graph has no 'name' vertex property"}), 400
 
+    target_name = node_name.lower()
     for v in G_gt.vertices():
-        if str(name_prop[v]).lower() == node_name.lower():
+        if str(name_prop[v]).lower() == target_name:
             return jsonify({"index": int(v)}), 200
 
     return jsonify({}), 404
@@ -147,13 +246,13 @@ def flask_make_graph_structure():
     storage = get_graph_storage()
     layout_host, layout_port = get_layout_service_config()
 
+    filename = file.filename
     logger.info(
         "Received request on endpoint /flask_make_graph_structure for file "
-        f"{file.filename} with layout_type={layout_type}"
+        f"{filename} with layout_type={layout_type}"
     )
 
     file_contents = file.read()
-    filename = file.filename
 
     def generate():
         yield _progress_event("parsing", "Parsing graph file...")
@@ -163,7 +262,7 @@ def flask_make_graph_structure():
                 stream=io.BytesIO(file_contents), filename=filename
             )
             G_gt, root_id, godag, full_graph, roots = load_graph_from_uploaded_file(
-                uploaded_file
+                uploaded_file, root_namespace=root_namespace
             )
         except ValueError as e:
             yield _progress_event("error", str(e))
@@ -174,12 +273,12 @@ def flask_make_graph_structure():
             return
 
         if G_gt is None:
-            logger.error(f"Failed to create graph from file {file.filename}")
+            logger.error(f"Failed to create graph from file {filename}")
             yield _progress_event("error", "Failed to create graph")
             return
 
         logger.debug(
-            f"Successfully extracted graph from {file.filename} "
+            f"Successfully extracted graph from {filename} "
             "and created a graph tool object based on it"
         )
 
@@ -196,32 +295,27 @@ def flask_make_graph_structure():
         if fallback_used:
             yield _progress_event(
                 "layout_fallback",
-                "Radial layout computed because the hierarchical layout could not be computed.",
+                "Radial layout computed because the hierarchical layout "
+                "could not be computed.",
             )
 
         yield _progress_event("normalizing", "Normalizing graph positions...")
         canvas_positions, space_size = normalize_canvas_positions(canvas_positions)
 
         yield _progress_event("preparing", "Preparing graph data...")
-        (
-            transformed_canvas_positions,
-            links,
-        ) = build_response_json_string_for_make_graph_structure_req(
-            G_gt=G_gt,
-            canvas_positions=canvas_positions,
+        transformed_canvas_positions, links = linearize_graph_layout_and_links(
+            G_gt=G_gt, canvas_positions=canvas_positions
         )
-
         names = extract_vertex_names(G_gt)
 
         logger.debug(
-            f"Computed layout for {file.filename}, "
-            "waiting for graph uuid generation..."
+            f"Computed layout for {filename}, waiting for graph uuid generation..."
         )
 
         yield _progress_event("registering", "Registering graph session...")
         graph_uuid = storage.register_new_graph_data(
             {
-                "name": file.filename,
+                "name": filename,
                 "graph": G_gt,
                 "root_id": root_id,
                 "godag": godag,
@@ -263,7 +357,6 @@ def save_graph_to_db(graph_uuid: str):
     db_manager = get_db_manager()
 
     logger.info(f"Received call on endpoint /save_graph/<graph_uuid={graph_uuid}>")
-    graph_data: Dict[str, Any] = None
     try:
         graph_data = storage.get_graph_data_for_id(graph_uuid)
     except RuntimeError:
@@ -273,65 +366,26 @@ def save_graph_to_db(graph_uuid: str):
     G_gt = graph_data["graph"]
 
     data = request.get_json(force=True)
-    if (
-        not isinstance(data, dict)
-        or "canvas_positions" not in data
-        or "links" not in data
-    ):
-        return jsonify({"error": "Canvas positions and links are required"}), 400
-
-    # Omitted annotations remain unchanged; explicit empty lists clear them.
-    for field in ("favorites", "comments"):
-        if field in data and not isinstance(data[field], list):
-            return jsonify({"error": f"{field} must be a list"}), 400
-
-    def valid_node_index(value):
-        return (
-            isinstance(value, int)
-            and not isinstance(value, bool)
-            and 0 <= value < G_gt.num_vertices()
-        )
-
-    if "favorites" in data and not all(
-        valid_node_index(index) for index in data["favorites"]
-    ):
-        return jsonify({"error": "favorites must contain valid node indices"}), 400
-
-    if "comments" in data and not all(
-        isinstance(comment, dict) and valid_node_index(comment.get("nodeIndex"))
-        for comment in data["comments"]
-    ):
-        return jsonify({"error": "comments must contain valid node references"}), 400
+    validation_error = _validate_save_graph_payload(data, G_gt.num_vertices())
+    if validation_error is not None:
+        return jsonify({"error": validation_error}), 400
 
     graph_hash = data.get("graph_hash", "")
-
-    group_name = data.get("group_name", None)
-    group_password = data.get("group_password", None)
+    group_name = data.get("group_name")
+    group_password = data.get("group_password")
 
     # The group is what guards loading and deleting a graph, so it only gets
     # written when the caller proved it knows the group password.
-    if group_name is not None and group_password is None:
-        return jsonify({"error": "Group password is required"}), 400
+    if group_name is not None and not db_manager.authorize_group(
+        group_name, group_password
+    ):
+        return jsonify({"error": "Invalid group password"}), 403
 
-    if group_name is not None:
-        if not db_manager.authorize_group(group_name, group_password):
-            return jsonify({"error": "Invalid group password"}), 403
-
-    linearized_layout = data["canvas_positions"]
-    layout = linearized_layout_to_pairs(linearized_layout)
+    layout = linearized_layout_to_pairs(data["canvas_positions"])
     vertices_metadata = build_vertex_metadata_for_graph(G_gt)
-
-    additional_config_keys = [
-        "point_size",
-        "space_size",
-        "group_name",
-        "favorites",
-        "comments",
-    ]
     additional_config = {
-        key: data.get(key) for key in additional_config_keys if key in data
+        key: data[key] for key in _SAVE_ADDITIONAL_CONFIG_KEYS if key in data
     }
-
     adjacency_list = [
         list(G_gt.get_out_neighbors(i)) for i in range(G_gt.num_vertices())
     ]
@@ -346,8 +400,7 @@ def save_graph_to_db(graph_uuid: str):
             vertices_metadata=vertices_metadata,
             additional_config=additional_config,
         )
-        # The hash can point at a graph that was deleted in the meantime, then
-        # we just save it as a new one.
+        # If the previous document was deleted in the meantime, insert as new.
         if overridden:
             saved_hash = graph_hash
 
@@ -364,11 +417,11 @@ def save_graph_to_db(graph_uuid: str):
     if group_name is not None:
         db_manager.add_graph_to_group(saved_hash, group_name)
 
-    # Only graphs outside a group expire, and only when retention is turned on.
-    expires_in_days = None
-    if group_name is None and db_manager.temporary_graph_ttl_days:
-        expires_in_days = db_manager.temporary_graph_ttl_days
-
+    expires_in_days = (
+        db_manager.temporary_graph_ttl_days
+        if group_name is None and db_manager.temporary_graph_ttl_days
+        else None
+    )
     return jsonify({"hash": saved_hash, "expires_in_days": expires_in_days}), 200
 
 
@@ -381,7 +434,6 @@ def load_graph_from_db(graph_hash: str):
         return jsonify({"error": "No graph with such hash kept in the database"}), 404
 
     built = build_graph_from_graph_data(graph_data)
-
     return jsonify({"graph_hash": graph_hash, **built}), 200
 
 
@@ -445,24 +497,17 @@ def load_graph_from_json():
         )
 
     has_layout = all(
-        isinstance(v.get("pos", None), (list, tuple)) and len(v["pos"]) == 2
-        for v in vertices
+        isinstance(v.get("pos"), (list, tuple)) and len(v["pos"]) == 2 for v in vertices
     )
-
     if has_layout:
         built = build_graph_from_graph_data(graph_data)
         return jsonify({"graph_hash": None, **built}), 200
 
     G_gt = build_gt_graph_from_graph_dict(graph_data)
-
     canvas_positions, fallback_used = compute_layout(
         G_gt, layout_type, layout_host, layout_port, logger
     )
-
-    (
-        linearized_canvas_positions,
-        linearized_links,
-    ) = build_response_json_string_for_make_graph_structure_req(
+    linearized_canvas_positions, linearized_links = linearize_graph_layout_and_links(
         G_gt=G_gt, canvas_positions=canvas_positions
     )
 
@@ -477,10 +522,6 @@ def load_graph_from_json():
         }
     )
 
-    config = extract_graph_config(graph_data)
-
-    names = extract_vertex_names(G_gt)
-
     return (
         jsonify(
             {
@@ -489,8 +530,8 @@ def load_graph_from_json():
                 "uuid": graph_uuid,
                 "canvas_positions": linearized_canvas_positions,
                 "links": linearized_links,
-                "config": config,
-                "names": names,
+                "config": extract_graph_config(graph_data),
+                "names": extract_vertex_names(G_gt),
             }
         ),
         200,
@@ -499,22 +540,18 @@ def load_graph_from_json():
 
 @graph_bp.route("/recompute_layout/<string:graph_uuid>", methods=["POST"])
 def recompute_layout(graph_uuid: str):
-    logger = get_logger()
     storage = get_graph_storage()
-    layout_host, layout_port = get_layout_service_config()
 
     try:
         graph_data = storage.get_graph_data_for_id(graph_uuid)
     except RuntimeError:
         return jsonify({"error": "Graph not found"}), 404
 
-    try:
-        data = request.get_json(force=True) or {}
-    except Exception:
-        return jsonify({"error": "Invalid JSON"}), 400
+    data, error_response = _parse_json_object_request()
+    if error_response is not None:
+        return error_response
+    assert data is not None
 
-    if not isinstance(data, dict):
-        return jsonify({"error": "JSON body must be an object"}), 400
     try:
         layout_overrides = validate_layout_overrides(
             data.get("layout_overrides", graph_data.get("layout_overrides", {}))
@@ -523,36 +560,29 @@ def recompute_layout(graph_uuid: str):
         return jsonify({"error": str(e)}), 400
 
     layout_type = data.get("layout_type", "hierarchical")
-    if layout_type not in {"radial", "hierarchical"}:
+    if layout_type not in _SUPPORTED_LAYOUT_TYPES:
         return jsonify({"error": "Unsupported layout_type"}), 400
 
     G_gt = graph_data.get("graph")
     if G_gt is None:
         return jsonify({"error": "Graph not available in session"}), 500
 
-    canvas_positions, fallback_used = compute_layout(
-        G_gt,
-        layout_type,
-        layout_host,
-        layout_port,
-        logger,
-        category=graph_data.get("current_category"),
-        layout_overrides=layout_overrides,
-    )
-    canvas_positions, space_size = normalize_canvas_positions(canvas_positions)
-
     (
         transformed_canvas_positions,
         links,
-    ) = build_response_json_string_for_make_graph_structure_req(
-        G_gt=G_gt, canvas_positions=canvas_positions
+        names,
+        space_size,
+        fallback_used,
+    ) = _compute_and_format_layout(
+        G_gt,
+        layout_type,
+        category=graph_data.get("current_category"),
+        layout_overrides=layout_overrides,
     )
 
     graph_data["layout_overrides"] = layout_overrides
     graph_data["layout"] = transformed_canvas_positions
     graph_data["space_size"] = int(space_size * 1.2)
-
-    names = extract_vertex_names(G_gt)
 
     return (
         jsonify(
@@ -572,22 +602,18 @@ def recompute_layout(graph_uuid: str):
 
 @graph_bp.route("/change_category/<string:graph_uuid>", methods=["POST"])
 def change_category(graph_uuid: str):
-    logger = get_logger()
     storage = get_graph_storage()
-    layout_host, layout_port = get_layout_service_config()
 
     try:
         graph_data = storage.get_graph_data_for_id(graph_uuid)
     except RuntimeError:
         return jsonify({"error": "Graph not found"}), 404
 
-    try:
-        data = request.get_json(force=True) or {}
-    except Exception:
-        return jsonify({"error": "Invalid JSON"}), 400
+    data, error_response = _parse_json_object_request()
+    if error_response is not None:
+        return error_response
+    assert data is not None
 
-    if not isinstance(data, dict):
-        return jsonify({"error": "JSON body must be an object"}), 400
     try:
         previous_overrides = (
             graph_data.get("layout_overrides", {})
@@ -605,7 +631,7 @@ def change_category(graph_uuid: str):
         return jsonify({"error": "Missing 'category'"}), 400
 
     layout_type = data.get("layout_type", "hierarchical")
-    if layout_type not in {"radial", "hierarchical"}:
+    if layout_type not in _SUPPORTED_LAYOUT_TYPES:
         return jsonify({"error": "Unsupported layout_type"}), 400
 
     full_graph = graph_data.get("full_graph")
@@ -618,23 +644,17 @@ def change_category(graph_uuid: str):
         return jsonify({"error": f"Unknown category '{category}'"}), 400
 
     G_gt = filter_graph_by_root(full_graph, root_vertex)
-
-    canvas_positions, fallback_used = compute_layout(
-        G_gt,
-        layout_type,
-        layout_host,
-        layout_port,
-        logger,
-        category=category,
-        layout_overrides=layout_overrides,
-    )
-    canvas_positions, space_size = normalize_canvas_positions(canvas_positions)
-
     (
         transformed_canvas_positions,
         links,
-    ) = build_response_json_string_for_make_graph_structure_req(
-        G_gt=G_gt, canvas_positions=canvas_positions
+        names,
+        space_size,
+        fallback_used,
+    ) = _compute_and_format_layout(
+        G_gt,
+        layout_type,
+        category=category,
+        layout_overrides=layout_overrides,
     )
 
     graph_data["graph"] = G_gt
@@ -643,8 +663,6 @@ def change_category(graph_uuid: str):
     graph_data["space_size"] = int(space_size * 1.2)
     graph_data["current_category"] = category
     graph_data["layout_overrides"] = layout_overrides
-
-    names = extract_vertex_names(G_gt)
 
     return (
         jsonify(
@@ -677,19 +695,7 @@ def update_graph_config(graph_hash: str):
     except Exception:
         return jsonify({"error": "Invalid JSON"}), 400
 
-    allowed_fields = {
-        "favorites",
-        "comments",
-        "favorite_add",
-        "favorite_remove",
-        "comment_add",
-        "comment_remove",
-        "vertices",
-        "name",
-    }
-
-    new_vals = {k: v for k, v in data.items() if k in allowed_fields}
-
+    new_vals = {k: v for k, v in data.items() if k in _ALLOWED_CONFIG_UPDATE_FIELDS}
     if not new_vals:
         return jsonify({"error": "No allowed fields in payload"}), 400
 

@@ -1,4 +1,6 @@
-from dataclasses import replace
+"""Ontology-specific layout parameter presets."""
+
+from __future__ import annotations
 
 from .params import LayoutTuningParams
 
@@ -22,6 +24,7 @@ def apply_layout_preset(
     params: LayoutTuningParams,
     category: str | None,
 ) -> LayoutTuningParams:
+    """Applies multiplier overrides for a known Gene Ontology aspect, if present."""
     if not category:
         return params
 
@@ -29,13 +32,4 @@ def apply_layout_preset(
     if preset is None:
         return params
 
-    drawer = params.layout_drawer
-
-    overrides = {
-        name: getattr(drawer, name) * multiplier for name, multiplier in preset.items()
-    }
-
-    return replace(
-        params,
-        layout_drawer=replace(drawer, **overrides),
-    )
+    return params.scale_drawer_fields(preset)

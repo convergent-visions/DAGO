@@ -1,23 +1,79 @@
-import json
+"""Metadata search endpoint for active graph sessions."""
+
+from __future__ import annotations
+
+import re
 from typing import Any
 
 import graph_tool as gt
 from flask import Blueprint, jsonify, request
-from graph_utils import convert_to_json_parsable_representation
-from routes.helpers import EMPTY_PROPERTY_FIELD, get_graph_storage, get_logger
+from routes.graph_data import serialize_vertex_properties
+from routes.helpers import get_graph_storage, get_logger
 
 search_bp = Blueprint("search", __name__)
+
+_NON_WORD_RE = re.compile(r"\W+")
+
+
+def _value_matches(
+    value: Any,
+    normalized_query: str,
+    *,
+    match_case: bool,
+    match_words: bool,
+) -> bool:
+    """Returns whether ``value`` (scalar or collection) matches ``normalized_query``."""
+    if value is None:
+        return False
+
+    if isinstance(value, (list, tuple, set)):
+        return any(
+            _value_matches(
+                item,
+                normalized_query,
+                match_case=match_case,
+                match_words=match_words,
+            )
+            for item in value
+        )
+
+    value_text = str(value)
+    value_normalized = value_text if match_case else value_text.lower()
+
+    if match_words:
+        return normalized_query in (
+            token for token in _NON_WORD_RE.split(value_normalized) if token
+        )
+
+    return normalized_query in value_normalized
+
+
+def _parse_search_filters(
+    raw_filters: list[dict[str, Any]], *, match_case: bool
+) -> list[tuple[str, str]] | None:
+    """Cleans and normalizes search filters; returns ``None`` if any query is empty."""
+    cleaned: list[tuple[str, str]] = []
+    for raw_filter in raw_filters:
+        field = (raw_filter.get("field") or "").strip()
+        query = str(raw_filter.get("query") or "").strip()
+        if not query:
+            return None
+        normalized_query = query if match_case else query.lower()
+        cleaned.append((field, normalized_query))
+    return cleaned
 
 
 @search_bp.route("/search_node/<string:graph_uuid>", methods=["POST"])
 def search_node(graph_uuid: str):
-    """
-    Received from the frontend a JSON with the following structure:
-    {
-      "filters": [{ "field": "name" | "all" | "<vertex_prop>", "query": "<text>" }, ...],
-      "matchCase": bool,
-      "matchWords": bool
-    }
+    """Searches vertices matching all supplied metadata filters.
+
+    Expected JSON payload::
+
+        {
+          "filters": [{"field": "name" | "" | "<vertex_prop>", "query": "<text>"}],
+          "matchCase": bool,
+          "matchWords": bool
+        }
     """
     logger = get_logger()
     storage = get_graph_storage()
@@ -37,56 +93,36 @@ def search_node(graph_uuid: str):
     match_case = bool(data.get("matchCase", False))
     match_words = bool(data.get("matchWords", False))
 
-    cleaned_filters = []
-    for f in filters:
-        field = (f.get("field") or "").strip()
-        query = (str(f.get("query") or "")).strip()
-        if not query:
-            return jsonify({"error": "Empty query in filters"}), 400
-        cleaned_filters.append({"field": field, "query": query})
+    cleaned_filters = _parse_search_filters(filters, match_case=match_case)
+    if cleaned_filters is None:
+        return jsonify({"error": "Empty query in filters"}), 400
 
-    def normalize(s: str) -> str:
-        return s if match_case else s.lower()
-
-    def value_matches(value: Any, query_str: str) -> bool:
-        if value is None:
-            return False
-
-        if isinstance(value, (list, tuple, set)):
-            return any(value_matches(v, query_str) for v in value)
-
-        val_s = str(value)
-        query_normalized = normalize(query_str)
-        value_normalized = normalize(val_s)
-
-        if match_words:
-            import re
-
-            tokens = [t for t in re.split(r"\W+", value_normalized) if t]
-            return query_normalized in tokens
-
-        return query_normalized in value_normalized
-
+    prop_items = list(all_props.items())
+    prop_values = [prop for _, prop in prop_items]
     results: list[dict[str, Any]] = []
 
     for v in G_gt.vertices():
-        v_idx = int(v)
-
         matches_all = True
-        for f in cleaned_filters:
-            field = f["field"]
-            query = f["query"]
-
+        for field, normalized_query in cleaned_filters:
             if field == "":
-                matched_this = False
-                for prop in all_props.values():
-                    if value_matches(prop[v], query):
-                        matched_this = True
-                        break
+                matched_this = any(
+                    _value_matches(
+                        prop[v],
+                        normalized_query,
+                        match_case=match_case,
+                        match_words=match_words,
+                    )
+                    for prop in prop_values
+                )
             else:
                 if field not in all_props:
                     return jsonify({"error": f"Invalid field: {field}"}), 400
-                matched_this = value_matches(all_props[field][v], query)
+                matched_this = _value_matches(
+                    all_props[field][v],
+                    normalized_query,
+                    match_case=match_case,
+                    match_words=match_words,
+                )
 
             if not matched_this:
                 matches_all = False
@@ -95,17 +131,10 @@ def search_node(graph_uuid: str):
         if not matches_all:
             continue
 
-        node_entry: dict[str, Any] = {"index": v_idx}
-        for prop_name, prop in all_props.items():
-            val = prop[v]
-            if val == EMPTY_PROPERTY_FIELD:
-                continue
-            try:
-                parsed = json.loads(val)
-                node_entry[prop_name] = parsed
-            except (json.JSONDecodeError, TypeError):
-                node_entry[prop_name] = convert_to_json_parsable_representation(val)
-
+        node_entry: dict[str, Any] = {
+            "index": int(v),
+            **serialize_vertex_properties(prop_items, v, parse_json_strings=True),
+        }
         results.append(node_entry)
 
     if not results:

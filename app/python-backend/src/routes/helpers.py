@@ -1,24 +1,39 @@
-from typing import List, Tuple
+"""Shared Flask request helpers and graph linearization utilities."""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
 
 import graph_tool as gt
 from flask import current_app
+from graph_utils import EMPTY_PROPERTY_FIELD
 
-EMPTY_PROPERTY_FIELD = "$N/A$"
+__all__ = [
+    "EMPTY_PROPERTY_FIELD",
+    "build_response_json_string_for_make_graph_structure_req",
+    "extract_vertex_names",
+    "get_db_manager",
+    "get_graph_storage",
+    "get_layout_service_config",
+    "get_logger",
+    "linearize_graph_layout_and_links",
+]
 
 
-def get_graph_storage():
+def get_graph_storage() -> Any:
     return current_app.config["GRAPH_STORAGE"]
 
 
-def get_db_manager():
+def get_db_manager() -> Any:
     return current_app.config["DB_MANAGER"]
 
 
-def get_logger():
+def get_logger() -> logging.Logger:
     return current_app.config["LOGGER"]
 
 
-def get_layout_service_config() -> Tuple[str, int]:
+def get_layout_service_config() -> tuple[str, int]:
     return (
         current_app.config["LAYOUT_SERVICE_IP_ADDRESS"],
         current_app.config["LAYOUT_SERVICE_PORT"],
@@ -26,29 +41,31 @@ def get_layout_service_config() -> Tuple[str, int]:
 
 
 def extract_vertex_names(G_gt: gt.Graph) -> list[str]:
-    """
-    Returns the list of vertex names from the graph G_gt. If the "name" property does not exist,
-    returns the vertex indices as strings.
-    """
+    """Returns vertex display names, falling back to stringified vertex indices."""
     name_prop = G_gt.vertex_properties.get("name")
     if name_prop is None:
         return [str(int(v)) for v in G_gt.vertices()]
     return [str(name_prop[v]) for v in G_gt.vertices()]
 
 
-def build_response_json_string_for_make_graph_structure_req(
+def linearize_graph_layout_and_links(
     G_gt: gt.Graph, canvas_positions: list[tuple[float, float]]
-) -> Tuple[List[float], List[int]]:
-    transformed_canvas_positions = [0 for _ in range(0, 2 * len(canvas_positions))]
-    for i in range(0, len(canvas_positions)):
-        x, y = canvas_positions[i]
-        transformed_canvas_positions[2 * i] = x
-        transformed_canvas_positions[2 * i + 1] = y
+) -> tuple[list[float], list[int]]:
+    """Flattens ``(x, y)`` positions and directed edges into flat arrays for the UI."""
+    linearized_positions: list[float] = []
+    for x, y in canvas_positions:
+        linearized_positions.append(x)
+        linearized_positions.append(y)
 
-    links: List[int] = []
-    for e in G_gt.edges():
-        u, v = int(e.source()), int(e.target())
-        links.append(u)
-        links.append(v)
+    links: list[int] = []
+    for edge in G_gt.edges():
+        links.append(int(edge.source()))
+        links.append(int(edge.target()))
 
-    return transformed_canvas_positions, links
+    return linearized_positions, links
+
+
+# Legacy alias kept for external callers.
+build_response_json_string_for_make_graph_structure_req = (
+    linearize_graph_layout_and_links
+)

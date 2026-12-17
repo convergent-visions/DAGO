@@ -1,3 +1,7 @@
+"""Layout algorithm selection, parameter resolution, and fallback handling."""
+
+from __future__ import annotations
+
 import logging
 
 import graph_tool as gt
@@ -18,8 +22,8 @@ def compute_layout(
     *,
     category: str | None = None,
     layout_overrides: dict[str, float] | None = None,
-) -> tuple[list[tuple], bool]:
-    """Select the layout algorithm, resolve its parameters and handle fallback."""
+) -> tuple[list[tuple[float, float]], bool]:
+    """Selects the layout algorithm, resolves its parameters, and handles fallback."""
     if graph.num_vertices() == 0:
         return [], False
 
