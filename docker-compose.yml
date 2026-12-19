@@ -70,7 +70,7 @@ services:
   frontend:
     build: ./app/frontend
     ports:
-      - "30306-30310:30306-30310"
+      - "30306:80"
     volumes:
       - ./app/frontend:/app
       - /app/node_modules
