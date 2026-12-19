@@ -12,7 +12,12 @@ def list_graphs_for_group(group_name: str):
 
     Response 200:
     [
-      { "id": "...", "name": "...", "num_of_vertices": 123, "last_entry_update": "..." },
+      {
+        "id": "...",
+        "name": "...",
+        "num_of_vertices": 123,
+        "last_entry_update": "..."
+      },
       ...
     ]
     """

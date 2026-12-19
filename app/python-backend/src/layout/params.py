@@ -1,4 +1,9 @@
-from dataclasses import dataclass
+"""Immutable parameter dataclasses for the hierarchical layout pipeline."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
 
 
 @dataclass(frozen=True)
@@ -26,3 +31,16 @@ class LayoutDrawerParams:
 class LayoutTuningParams:
     graph_colourer: GraphColourerParams
     layout_drawer: LayoutDrawerParams
+
+    def scale_drawer_fields(
+        self, multipliers: Mapping[str, float]
+    ) -> LayoutTuningParams:
+        """Returns a copy with selected drawer parameters scaled by ``multipliers``."""
+        if not multipliers:
+            return self
+        drawer = self.layout_drawer
+        scaled = {
+            name: getattr(drawer, name) * multiplier
+            for name, multiplier in multipliers.items()
+        }
+        return replace(self, layout_drawer=replace(drawer, **scaled))

@@ -1,10 +1,14 @@
-from datetime import datetime
-from typing import Any, Dict, List, Tuple
+"""Graph JSON export endpoint."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any
 
 import graph_tool as gt
 from flask import Blueprint, jsonify
-from graph_utils import convert_to_json_parsable_representation
-from routes.helpers import EMPTY_PROPERTY_FIELD, get_graph_storage
+from routes.graph_data import linearized_layout_to_pairs, serialize_vertex_properties
+from routes.helpers import get_graph_storage
 
 export_bp = Blueprint("export", __name__)
 
@@ -20,43 +24,34 @@ def export_graph(graph_uuid: str):
 
     G_gt: gt.Graph = graph_info["graph"]
     name: str = graph_info.get("name", f"graph_{graph_uuid}")
-    layout_linearized = graph_info.get("layout", None)
+    layout_linearized = graph_info.get("layout")
 
     n = G_gt.num_vertices()
-
-    positions: List[Tuple[float, float]] = []
     if layout_linearized is not None and len(layout_linearized) == 2 * n:
-        for i in range(n):
-            positions.append((layout_linearized[2 * i], layout_linearized[2 * i + 1]))
+        positions = linearized_layout_to_pairs(layout_linearized)
     else:
-        positions = [(0.0, 0.0) for _ in range(n)]
+        positions = [(0.0, 0.0)] * n
 
-    all_vertex_properties = list(G_gt.vertex_properties.keys())
-
-    vertices: List[Dict[str, Any]] = []
-    for i, v in enumerate(G_gt.vertices()):
-        entry: Dict[str, Any] = {
+    prop_items = list(G_gt.vertex_properties.items())
+    vertices: list[dict[str, Any]] = [
+        {
             "index": i,
             "N": [int(w) for w in G_gt.get_out_neighbors(v)],
             "pos": [positions[i][0], positions[i][1]],
+            **serialize_vertex_properties(prop_items, v),
         }
+        for i, v in enumerate(G_gt.vertices())
+    ]
 
-        for p in all_vertex_properties:
-            val = G_gt.vertex_properties[p][v]
-            if val == EMPTY_PROPERTY_FIELD:
-                continue
-            entry[p] = convert_to_json_parsable_representation(val)
-
-        vertices.append(entry)
-
-    export_payload: Dict[str, Any] = {
+    export_payload: dict[str, Any] = {
         "name": name,
         "num_of_vertices": int(n),
-        "last_entry_update": datetime.utcnow().isoformat(),
+        "last_entry_update": datetime.now(timezone.utc)
+        .replace(tzinfo=None)
+        .isoformat(),
         "vertices": vertices,
+        "point_size": graph_info.get("point_size", 1),
+        "space_size": graph_info.get("space_size", 256),
     }
-
-    export_payload["point_size"] = graph_info.get("point_size", 1)
-    export_payload["space_size"] = graph_info.get("space_size", 256)
 
     return jsonify(export_payload), 200

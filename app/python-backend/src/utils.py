@@ -1,5 +1,5 @@
-from typing import Any, Dict, List, Tuple
+"""Shared type aliases for the Python backend."""
 
-VertexMetadataT = Dict[str, Any]
+from typing import Any
 
-# def create_vertex_metadata_entry(vertices_metadata: List[VertexMetadataT], i: int) ->
+VertexMetadataT = dict[str, Any]

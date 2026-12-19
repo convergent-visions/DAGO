@@ -19,18 +19,22 @@ services:
       - dag-app-db-network
     restart: unless-stopped
     healthcheck:
-      test: ["CMD-SHELL", "mongosh --quiet -u root -p rootpass --eval 'db.runCommand({ ping: 1 }).ok' | grep 1"]
+      test:
+        [
+          "CMD-SHELL",
+          "mongosh --quiet -u \"$${MONGO_INITDB_ROOT_USERNAME}\" -p \"$${MONGO_INITDB_ROOT_PASSWORD}\" --eval 'db.runCommand({ ping: 1 }).ok' | grep 1",
+        ]
       interval: 10s
       timeout: 5s
       retries: 10
 
   python-backend:
-    build: 
+    build:
       context: ./app
       dockerfile: ./python-backend/Dockerfile
     environment:
-      MONGODB_URI: "mongodb://inz_user:devpass@mongo:27017/inz?authSource=inz"
-      MONGO_DB_NAME: "inz"
+      MONGODB_URI: "mongodb://${MONGO_APP_USERNAME:-inz_user}:${MONGO_APP_PASSWORD:-devpass}@mongo:27017/${MONGO_DB_NAME:-inz}?authSource=${MONGO_DB_NAME:-inz}"
+      MONGO_DB_NAME: "${MONGO_DB_NAME:-inz}"
       SERVICE_IP_ADDRESS: "0.0.0.0"
       SERVICE_PORT: "30301"
       LAYOUT_SERVICE_IP_ADDRESS: "cpp-backend"
@@ -52,6 +56,16 @@ services:
     depends_on:
       mongo:
         condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:30301/health', timeout=4)\"",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
 
   frontend:
     build: ./app/frontend
@@ -78,6 +92,12 @@ services:
     tty: true
     networks:
       - dag-app-py-cpp-network
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/30311'"]
+      interval: 10s
+      timeout: 5s
+      retries: 24
+      start_period: 30s
 
 networks:
   dag-app-db-network:
