@@ -20,7 +20,7 @@ DAGO provides two complementary layout engines tailored to DAG hierarchies:
 | Hierarchical layout | Radial layout |
 | :---: | :---: |
 | ![DAGO hierarchical layout](docs/images/layout-hierarchical.png) | ![DAGO radial layout](docs/images/layout-radial.png) |
-| Arranges terms by DAG depth and groups subtrees into spatial regions using the C++ layout engine. | Places the root term at the center and arranges descendant levels on concentric rings. |
+| Arranges terms by DAG depth and groups subtrees into spatial regions. | Places the root term at the center and arranges descendant levels on concentric rings. |
 
 ### Interactive walkthrough
 
