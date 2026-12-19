@@ -14,8 +14,7 @@ from collections import Counter
 
 import graph_tool.all as gt
 import matplotlib.pyplot as plt
-
-from app.backend.src.graph_utils import build_gt_graph_from_obo
+from graph_utils import build_gt_graph_from_obo
 
 
 def dfs_path_lengths(G, v, max_depth, depth=0, counter=None):
@@ -68,7 +67,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--obo-path",
         type=str,
-        default="app/backend/data/go-basic.obo",
+        default="app/python-backend/data/go-basic.obo",
         help="Path to the OBO file",
     )
     parser.add_argument(

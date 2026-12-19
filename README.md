@@ -1,59 +1,60 @@
-# DAGO — Explore Large Directed Acyclic Graphs
+<p align="center">
+  <img src="app/frontend/public/favicon.svg" alt="DAGO logo" width="72" height="72" />
+</p>
 
-DAGO is an interactive application for exploring directed acyclic graphs with a focus for Gene Ontology ([GO](https://geneontology.org/docs/ontology-documentation/)). It helps researchers navigate from broad biological concepts to specific terms, inspect relationships, and examine branches of the ontology in a shared graph view.
+<h1 align="center">DAGO</h1>
 
-You can search term metadata, inspect individual terms, mark favorites, add comments, and adjust the graph layout. Graphs can be saved to the application's database or exported for later use.
+<p align="center">
+  <strong>Interactive visualization and layout of large Directed Acyclic Graphs</strong><br />
+  Built for exploring Gene Ontology (<a href="https://geneontology.org/docs/ontology-documentation/">GO</a>) hierarchies in the browser.
+</p>
 
-## Demo
+---
+
+DAGO is a web application for laying out, searching, and analyzing large directed acyclic graphs, with first-class support for Gene Ontology (`.obo`) files. Researchers can navigate from top-level biological concepts down to specific terms, inspect term metadata and relationships, annotate graphs with favorites and comments, and persist or export customized views.
+
+## Layouts
+
+DAGO provides two complementary layout engines tailored to DAG hierarchies:
+
+| Hierarchical layout | Radial layout |
+| :---: | :---: |
+| ![DAGO hierarchical layout](docs/images/layout-hierarchical.png) | ![DAGO radial layout](docs/images/layout-radial.png) |
+| Arranges terms by DAG depth and groups subtrees into spatial regions. | Places the root term at the center and arranges descendant levels on concentric rings. |
+
+### Interactive walkthrough
 
 ![DAGO application demonstration](docs/gifs/demo.gif)
 
-## Start exploring
+## Key Features
 
-### 1. Choose an ontology file
+- **Gene Ontology import** — Upload `.obo` files from the [GO downloads page](https://geneontology.org/docs/download-ontology/) and select **Biological Process**, **Molecular Function**, or **Cellular Component**.
+  > **Note:** DAGO currently imports **`is_a` relationships only**. Other relations present in an `.obo` file (such as `part_of` or regulatory links) are excluded from the displayed graph.
+- **Interactive WebGL exploration** — Powered by `@cosmograph/cosmos` for responsive pan, zoom, neighborhood inspection, and metadata search across term names, GO IDs, and definitions.
+- **Hierarchical layout tuning** — Adjust layout parameters on a loaded graph via the change-view dialog:
+  | Setting | Effect |
+  |---|---|
+  | **Layout width** | Adjusts horizontal space allocated to coloured groups |
+  | **Minimum level spacing** | Sets the minimum vertical distance between adjacent levels |
+  | **Subgroup spacing** | Controls horizontal spacing between nested subgroups |
+- **Annotations & structural analysis** — Mark favorite terms, attach comments, and run basic DAG metrics.
+- **Persistence & export** — Save graphs to MongoDB (with optional password-protected groups and configurable TTL expiry for ungrouped graphs), export as DAGO JSON (topology, metadata, and coordinates — not OBO or official GO JSON), or export as a standalone interactive HTML file.
 
-Download an OBO file from the [official GO downloads page](https://geneontology.org/docs/download-ontology/).
+## Architecture
 
-DAGO currently imports **only `is_a` relationships**. Other relationships present in the source file, including `part_of` and regulatory relationships, are excluded from the displayed graph.
+```mermaid
+flowchart LR
+    User["Browser"] --> Frontend["Frontend<br/>React + TypeScript + Cosmograph<br/>"]
+    Frontend -- "HTTP / NDJSON" --> PyBackend["Python Backend<br/>Flask + Gunicorn + graph-tool<br/>(API, OBO parsing)"]
+    PyBackend -- "gRPC / Protobuf" --> CppBackend["C++ Layout Service<br/><br/>(Hierarchical layout)"]
+    PyBackend -- "PyMongo" --> Mongo[("MongoDB<br/>Graphs & Groups")]
+```
 
-### 2. Load a GO aspect
+## Quick Start
 
-Upload the OBO file and select **Biological Process**, **Molecular Function**, or **Cellular Component**.
+### Local stack (Docker Compose)
 
-Choose a layout:
-
-- **Hierarchical** arranges terms by graph level and organizes branches into separate regions.
-- **Radial** arranges the hierarchy around a central root.
-
-### 3. Find and inspect terms
-
-Search using the available metadata fields, such as a term name or GO identifier. Select a term to inspect its metadata and explore its connections.
-
-Favorites and comments can help keep track of terms during exploration.
-
-### 4. Adjust the view
-
-For a loaded graph, open the change-view dialog and select the hierarchical layout to adjust:
-
-| Setting | Effect |
-|---|---|
-| **Layout width** | Changes the horizontal space allocated to groups |
-| **Minimum level spacing** | Sets the minimum vertical distance between levels |
-| **Subgroup spacing** | Changes the horizontal gaps between nested groups |
-
-## Save and share your work
-
-DAGO provides several ways to retain a graph:
-
-- **Save to the application database** to reopen a stored graph.
-- **Export as JSON** to retain graph connections, term metadata, and layout coordinates.
-- **Export as HTML** to create a standalone browser view.
-
-The JSON export uses DAGO's graph format. It is not an OBO file or the official GO JSON format, and it does not preserve the complete source ontology.
-
-## Run DAGO locally
-
-Install Docker with Docker Compose support, then run:
+Install Docker with Docker Compose support, clone with submodules, and start the stack:
 
 ```bash
 git clone --recurse-submodules https://github.com/convergent-visions/DAGO.git
@@ -61,40 +62,41 @@ cd DAGO
 docker compose up --build
 ```
 
-Once the services are ready, open [DAGO in your browser](http://localhost:30306).
+Once the services are healthy, open [http://localhost:30306](http://localhost:30306).
 
-For a server deployment, copy `.env.example` to `.env`, configure the deployment values, and use:
+### Production deployment
+
+Copy `.env.example` to `.env`, set your MongoDB credentials and deployment options, and launch the production stack:
 
 ```bash
+cp .env.example .env
+# Edit .env with your credentials and settings
 docker compose -f docker-compose.prod.yml --env-file .env up -d --build
 ```
 
-## Development setup
+The production frontend (served by Nginx with `/api/` proxied to `python-backend`) is exposed on `http://localhost:8080` by default (configurable via `FRONTEND_PORT` in `.env`).
 
-To enable automatic formatting and linting hooks (`pre-commit`) before each commit, run once after cloning:
+## Development
+
+To install the `pre-commit` formatting and linting hooks once after cloning:
 
 ```bash
 ./scripts/setup.sh
 ```
 
-## Licenses and attribution
+## Third-Party Licenses & Attribution
 
-Everything DAGO bundles is permissively licensed, mostly MIT and ISC. Both
-licenses ask that their notice travels with the code, and a hosted build serves
-that code to every visitor, so the notices are served too: the production build
-writes every dependency's license text to `THIRD-PARTY-LICENSES.txt` beside the
-app. On a local run that is
-[localhost:30306/THIRD-PARTY-LICENSES.txt](http://localhost:30306/THIRD-PARTY-LICENSES.txt).
+Bundled frontend dependencies use permissive licenses (predominantly MIT and ISC). During a production build, their full license notices are collected into `THIRD-PARTY-LICENSES.txt` alongside the app (served at `THIRD-PARTY-LICENSES.txt`, e.g. `http://localhost:30306/THIRD-PARTY-LICENSES.txt` locally).
 
-Regenerate it without a full build:
+To regenerate the notice file without a full build:
 
 ```bash
 cd app/frontend && npm run licenses
 ```
 
-## Feedback and contributors
+## Contributors & Feedback
 
-Report bugs, unclear behavior, or suggestions through [GitHub Issues](https://github.com/convergent-visions/DAGO/issues).
+Report bugs or feature suggestions via [GitHub Issues](https://github.com/convergent-visions/DAGO/issues).
 
 DAGO is developed by:
 

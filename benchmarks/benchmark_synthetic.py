@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# benchmark_synthetic.pyE
+# benchmark_synthetic.py
 
 import argparse
 import csv
@@ -8,14 +8,14 @@ import random
 import statistics
 import time
 from dataclasses import dataclass
-from graph_tool.topology import is_DAG
 from typing import List, Tuple
 
-import matplotlib.pyplot as plt
 import graph_tool as gt
+import matplotlib.pyplot as plt
 
 # Radial layout (Python)
 from generate_graph_structure import make_graph_structure
+from graph_tool.topology import is_DAG
 
 
 # ----------------------------
@@ -76,7 +76,7 @@ def generate_random_dag_gt(
         edges.add((u, v))
 
     # Add edges to graph-tool graph
-    for (u, v) in edges:
+    for u, v in edges:
         G.add_edge(G.vertex(u), G.vertex(v))
 
     # check if its a DAG
@@ -85,7 +85,9 @@ def generate_random_dag_gt(
 
     return G
 
+
 # ----------------------------
+
 
 def time_call(fn, *args, **kwargs) -> float:
     """Measure wall-clock time."""
@@ -109,7 +111,6 @@ def benchmark_one_graph(
     hier_ip: str,
     hier_port: int,
 ) -> Tuple[List[float], List[float], bool]:
-
     radial_times: List[float] = []
     hier_times: List[float] = []
     hier_ok = True
@@ -120,20 +121,33 @@ def benchmark_one_graph(
 
     # hierarchical
     try:
-        from layout_computation_backend_comms import send_layout_computation_request_to_grpc_server
+        from layout.computation_backend_comms import (
+            send_layout_computation_request_to_grpc_server,
+        )
+        from layout.params_builder import build_layout_params
 
+        layout_params = build_layout_params(G.num_vertices())
         for _ in range(reps):
-            hier_times.append(time_call(send_layout_computation_request_to_grpc_server, G, hier_ip, hier_port))
+            hier_times.append(
+                time_call(
+                    send_layout_computation_request_to_grpc_server,
+                    G,
+                    hier_ip,
+                    hier_port,
+                    layout_params=layout_params,
+                )
+            )
     except Exception:
         hier_ok = False
         hier_times = []
 
     return radial_times, hier_times, hier_ok
 
+
 # ----------------------------
 
-def plot_results(rows: List[BenchRow], out_path: str, title: str):
 
+def plot_results(rows: List[BenchRow], out_path: str, title: str):
     Vs = [r.V for r in rows]
 
     plt.figure()
@@ -190,15 +204,26 @@ def parse_v_values(s: str) -> List[int]:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--v", required=True, help='e.g. "100,200,500" or "100:4000:500"')
-    ap.add_argument("--density", type=float, required=True, help="density in [0,1] relative to V(V-1)/2")
+    ap.add_argument(
+        "--density",
+        type=float,
+        required=True,
+        help="density in [0,1] relative to V(V-1)/2",
+    )
     ap.add_argument("--reps", type=int, default=3, help="repetitions per graph size")
     ap.add_argument("--seed", type=int, default=123, help="base seed (different per V)")
     ap.add_argument("--out", default="synthetic_benchmark.csv", help="output CSV file")
     ap.add_argument("--plot", action="store_true", help="save plot PNG")
-    ap.add_argument("--plot-out", default="synthetic_benchmark.png", help="output plot PNG file")
+    ap.add_argument(
+        "--plot-out", default="synthetic_benchmark.png", help="output plot PNG file"
+    )
 
-    ap.add_argument("--hier-ip", default=os.getenv("LAYOUT_SERVICE_IP_ADDRESS", "127.0.0.1"))
-    ap.add_argument("--hier-port", type=int, default=int(os.getenv("LAYOUT_SERVICE_PORT", "30311")))
+    ap.add_argument(
+        "--hier-ip", default=os.getenv("LAYOUT_SERVICE_IP_ADDRESS", "127.0.0.1")
+    )
+    ap.add_argument(
+        "--hier-port", type=int, default=int(os.getenv("LAYOUT_SERVICE_PORT", "30311"))
+    )
     args = ap.parse_args()
 
     V_values = parse_v_values(args.v)
@@ -216,7 +241,9 @@ def main():
         E = int(G.num_edges())
 
         # benchmark
-        radial_times, hier_times, hier_ok = benchmark_one_graph(G, args.reps, args.hier_ip, args.hier_port)
+        radial_times, hier_times, hier_ok = benchmark_one_graph(
+            G, args.reps, args.hier_ip, args.hier_port
+        )
 
         # summarize
         r_mean, r_std = summarize(radial_times)
@@ -245,16 +272,42 @@ def main():
     with open(args.out, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(
-            ["V", "E", "density", "reps", "radial_mean_s", "radial_std_s", "hier_mean_s", "hier_std_s", "hier_ok"]
+            [
+                "V",
+                "E",
+                "density",
+                "reps",
+                "radial_mean_s",
+                "radial_std_s",
+                "hier_mean_s",
+                "hier_std_s",
+                "hier_ok",
+            ]
         )
         for r in rows:
-            w.writerow([r.V, r.E, r.density, r.reps, r.radial_mean_s, r.radial_std_s, r.hier_mean_s, r.hier_std_s, r.hier_ok])
+            w.writerow(
+                [
+                    r.V,
+                    r.E,
+                    r.density,
+                    r.reps,
+                    r.radial_mean_s,
+                    r.radial_std_s,
+                    r.hier_mean_s,
+                    r.hier_std_s,
+                    r.hier_ok,
+                ]
+            )
 
     print(f"\nSaved CSV: {args.out}")
 
     # Plot output
     if args.plot:
-        plot_results(rows, args.plot_out, title=f"Synthetic DAG benchmark (rho={args.density}, reps={args.reps})")
+        plot_results(
+            rows,
+            args.plot_out,
+            title=f"Synthetic DAG benchmark (rho={args.density}, reps={args.reps})",
+        )
         print(f"Saved plot: {args.plot_out}")
 
 
@@ -262,4 +315,5 @@ if __name__ == "__main__":
     main()
 
 # Example usage:
-# python benchmark_synthetic.py --v "100:4000:500" --density 0.0008 --reps 3 --out out.csv --plot --plot-out out.png
+# PYTHONPATH=app/python-backend/src:/opt/generated-proto python benchmarks/benchmark_synthetic.py \
+#   --v "100:4000:500" --density 0.0008 --reps 3 --out out.csv --plot --plot-out out.png

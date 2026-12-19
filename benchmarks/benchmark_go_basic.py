@@ -4,18 +4,16 @@
 import argparse
 import csv
 import os
+import random
 import statistics
 import time
 from dataclasses import dataclass
-from typing import List, Tuple, Optional
+from typing import List, Optional, Tuple
 
-import matplotlib.pyplot as plt
 import graph_tool as gt
 import graph_tool.topology as gtt
-import random
-
+import matplotlib.pyplot as plt
 from generate_graph_structure import make_graph_structure
-
 
 
 @dataclass
@@ -72,7 +70,9 @@ def summarize(times: List[float]) -> Tuple[float, float]:
 
 def load_go_graph_from_obo(obo_path: str):
     from graph_utils import build_gt_graph_from_obo
-    return build_gt_graph_from_obo(obo_path)
+
+    with open(obo_path, encoding="utf-8") as f:
+        return build_gt_graph_from_obo(f.read())
 
 
 def subgraph_reachable_from_root(G: gt.Graph, root_v: gt.Vertex) -> gt.Graph:
@@ -122,7 +122,14 @@ def benchmark_layouts_on_graph(
     reps: int,
     hier_ip: str,
     hier_port: int,
-) -> Tuple[List[float], List[float], bool, Optional[List[Tuple[float, float]]], Optional[List[Tuple[float, float]]]]:
+    category: Optional[str] = None,
+) -> Tuple[
+    List[float],
+    List[float],
+    bool,
+    Optional[List[Tuple[float, float]]],
+    Optional[List[Tuple[float, float]]],
+]:
     """
     Returns:
       radial_times, hier_times, hier_ok, radial_pos_warmup, hier_pos_warmup
@@ -139,11 +146,25 @@ def benchmark_layouts_on_graph(
 
     hier_pos = None
     try:
-        from layout_computation_backend_comms import send_layout_computation_request_to_grpc_server
+        from layout.computation_backend_comms import (
+            send_layout_computation_request_to_grpc_server,
+        )
+        from layout.params_builder import build_layout_params
 
-        hier_pos = send_layout_computation_request_to_grpc_server(G, hier_ip, hier_port)  # keep for debug
+        layout_params = build_layout_params(G.num_vertices(), category=category)
+        hier_pos = send_layout_computation_request_to_grpc_server(
+            G, hier_ip, hier_port, layout_params=layout_params
+        )  # keep for debug
         for _ in range(reps):
-            hier_times.append(time_call(send_layout_computation_request_to_grpc_server, G, hier_ip, hier_port))
+            hier_times.append(
+                time_call(
+                    send_layout_computation_request_to_grpc_server,
+                    G,
+                    hier_ip,
+                    hier_port,
+                    layout_params=layout_params,
+                )
+            )
     except Exception:
         hier_ok = False
         hier_times = []
@@ -191,20 +212,34 @@ def plot_go(rows: List[BenchRow], out_path: str, title: str):
     plt.close()
 
 
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--obo-path", required=True, help="path to go-basic.obo")
-    ap.add_argument("--reps", type=int, default=3, help="number of timing repetitions per namespace")
+    ap.add_argument(
+        "--reps", type=int, default=3, help="number of timing repetitions per namespace"
+    )
     ap.add_argument("--out", default="go_basic_benchmark.csv", help="output CSV")
     ap.add_argument("--plot", action="store_true", help="save summary plot PNG")
-    ap.add_argument("--plot-out", default="go_basic_benchmark.png", help="summary plot PNG path")
+    ap.add_argument(
+        "--plot-out", default="go_basic_benchmark.png", help="summary plot PNG path"
+    )
     ap.add_argument("--hier-ip", default="127.0.0.1", help="gRPC backend host/IP")
     ap.add_argument("--hier-port", type=int, default=30311, help="gRPC backend port")
 
-    ap.add_argument("--draw-layouts", action="store_true", help="render computed layouts (debug PNGs)")
-    ap.add_argument("--draw-out-dir", default="go_layout_debug", help="output dir for debug PNGs")
-    ap.add_argument("--draw-max-edges", type=int, default=20000, help="max edges drawn per debug PNG")
+    ap.add_argument(
+        "--draw-layouts",
+        action="store_true",
+        help="render computed layouts (debug PNGs)",
+    )
+    ap.add_argument(
+        "--draw-out-dir", default="go_layout_debug", help="output dir for debug PNGs"
+    )
+    ap.add_argument(
+        "--draw-max-edges",
+        type=int,
+        default=20000,
+        help="max edges drawn per debug PNG",
+    )
 
     args = ap.parse_args()
 
@@ -237,18 +272,32 @@ def main():
         dens = dag_density(V, E)
         r_count, s_count = count_roots_sinks(subG)
 
-        radial_times, hier_times, hier_ok, radial_pos, hier_pos = benchmark_layouts_on_graph(
-            subG, reps=args.reps, hier_ip=args.hier_ip, hier_port=args.hier_port
+        (
+            radial_times,
+            hier_times,
+            hier_ok,
+            radial_pos,
+            hier_pos,
+        ) = benchmark_layouts_on_graph(
+            subG,
+            reps=args.reps,
+            hier_ip=args.hier_ip,
+            hier_port=args.hier_port,
+            category=ns_key,
         )
 
         if args.draw_layouts:
             safe = label.replace(":", "").replace(" ", "_").lower()
             out_rad = os.path.join(args.draw_out_dir, f"{safe}_radial.png")
-            draw_layout_matplotlib(subG, radial_pos, out_rad, max_edges=args.draw_max_edges)
+            draw_layout_matplotlib(
+                subG, radial_pos, out_rad, max_edges=args.draw_max_edges
+            )
 
             if hier_pos is not None:
                 out_h = os.path.join(args.draw_out_dir, f"{safe}_hierarchical.png")
-                draw_layout_matplotlib(subG, hier_pos, out_h, max_edges=args.draw_max_edges)
+                draw_layout_matplotlib(
+                    subG, hier_pos, out_h, max_edges=args.draw_max_edges
+                )
 
         r_mean, r_std = summarize(radial_times)
         h_mean, h_std = summarize(hier_times)
@@ -280,17 +329,35 @@ def main():
         w = csv.writer(f)
         w.writerow(
             [
-                "dataset", "V", "E", "density", "roots", "sinks", "reps",
-                "radial_mean_s", "radial_std_s",
-                "hier_mean_s", "hier_std_s", "hier_ok",
+                "dataset",
+                "V",
+                "E",
+                "density",
+                "roots",
+                "sinks",
+                "reps",
+                "radial_mean_s",
+                "radial_std_s",
+                "hier_mean_s",
+                "hier_std_s",
+                "hier_ok",
             ]
         )
         for r in rows:
             w.writerow(
                 [
-                    r.dataset, r.V, r.E, r.density, r.roots, r.sinks, r.reps,
-                    r.radial_mean_s, r.radial_std_s,
-                    r.hier_mean_s, r.hier_std_s, r.hier_ok,
+                    r.dataset,
+                    r.V,
+                    r.E,
+                    r.density,
+                    r.roots,
+                    r.sinks,
+                    r.reps,
+                    r.radial_mean_s,
+                    r.radial_std_s,
+                    r.hier_mean_s,
+                    r.hier_std_s,
+                    r.hier_ok,
                 ]
             )
 
@@ -312,11 +379,11 @@ if __name__ == "__main__":
     main()
 
 
-''' Example usage:
-python benchmark_go_basic.py \
-  --obo-path /home/jgrzes/a/Efficient-Visualization-of-Large-Directed-Acyclic-Graphs/app/python-backend/data/go-basic.obo \
+"""Example usage:
+PYTHONPATH=app/python-backend/src:/opt/generated-proto python benchmarks/benchmark_go_basic.py \
+  --obo-path app/python-backend/data/go-basic.obo \
   --reps 3 \
   --out go.csv \
   --plot --plot-out go.png \
   --draw-layouts --draw-out-dir debug_go_layouts --draw-max-edges 20000
-'''
+"""
