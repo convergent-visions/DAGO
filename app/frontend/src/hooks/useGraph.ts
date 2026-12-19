@@ -7,7 +7,7 @@ import {
   useRef,
   useMemo,
 } from "react";
-import { Graph, GraphConfigInterface } from "@cosmograph/cosmos";
+import { Graph, type GraphConfig } from "@cosmograph/cosmos";
 import type { GraphNode } from "../graph/types";
 import { AppContext } from "../context/AppContext";
 import { useRenderConfig, type RenderConfigInput } from "./useRenderConfig";
@@ -446,14 +446,14 @@ export function useGraph({
   useEffect(() => {
     if (!graphRef.current) return;
 
-    const config: GraphConfigInterface = {
+    const config: GraphConfig = {
       spaceSize: 8192,
       backgroundColor: getRenderConfig().colors.background,
-      pointSize: initialConfig?.pointSize ?? 1,
+      pointDefaultSize: initialConfig?.pointSize ?? 1,
       pointGreyoutOpacity: 0.1,
-      linkWidth: 0.8,
-      linkColor: "#a1a1a1",
-      linkArrows: true,
+      linkDefaultWidth: 0.8,
+      linkDefaultColor: "#a1a1a1",
+      linkDefaultArrows: true,
       curvedLinks: false,
       renderHoveredPointRing: false,
       enableDrag: true,
@@ -580,8 +580,8 @@ export function useGraph({
     const g = graphInstance.current;
     if (!g) return;
 
-    g.setConfig({
-      pointSize: initialConfig?.pointSize ?? 1,
+    g.setConfigPartial({
+      pointDefaultSize: initialConfig?.pointSize ?? 1,
       backgroundColor: getRenderConfig().colors.background,
       enableZoom: true,
     });
