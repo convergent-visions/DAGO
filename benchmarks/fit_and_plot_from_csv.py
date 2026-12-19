@@ -5,8 +5,8 @@ import argparse
 import csv
 from typing import List, Tuple
 
-import numpy as np
 import matplotlib.pyplot as plt
+import numpy as np
 
 
 def linear_fit(x: np.ndarray, y: np.ndarray) -> Tuple[float, float, float]:
@@ -41,14 +41,22 @@ def read_rows(path: str):
             raise ValueError(f"CSV missing required columns: {sorted(missing)}")
 
         for row in r:
-            rows.append({
-                "V": int(row["V"]),
-                "radial_mean_s": float(row["radial_mean_s"]),
-                "radial_std_s": float(row.get("radial_std_s", "nan")) if row.get("radial_std_s") else float("nan"),
-                "hier_mean_s": float(row["hier_mean_s"]) if row["hier_mean_s"] else float("nan"),
-                "hier_std_s": float(row.get("hier_std_s", "nan")) if row.get("hier_std_s") else float("nan"),
-                "hier_ok": int(row["hier_ok"]),
-            })
+            rows.append(
+                {
+                    "V": int(row["V"]),
+                    "radial_mean_s": float(row["radial_mean_s"]),
+                    "radial_std_s": float(row.get("radial_std_s", "nan"))
+                    if row.get("radial_std_s")
+                    else float("nan"),
+                    "hier_mean_s": float(row["hier_mean_s"])
+                    if row["hier_mean_s"]
+                    else float("nan"),
+                    "hier_std_s": float(row.get("hier_std_s", "nan"))
+                    if row.get("hier_std_s")
+                    else float("nan"),
+                    "hier_ok": int(row["hier_ok"]),
+                }
+            )
     rows.sort(key=lambda x: x["V"])
     return rows
 
@@ -56,10 +64,20 @@ def read_rows(path: str):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--csv", required=True, help="input benchmark CSV (e.g. out.csv)")
-    ap.add_argument("--export-trend", default=None, help="optional output CSV with fitted trend columns")
-    ap.add_argument("--plot-out", default=None, help="optional output plot PNG (e.g. trend.png)")
+    ap.add_argument(
+        "--export-trend",
+        default=None,
+        help="optional output CSV with fitted trend columns",
+    )
+    ap.add_argument(
+        "--plot-out", default=None, help="optional output plot PNG (e.g. trend.png)"
+    )
     ap.add_argument("--dpi", type=int, default=250, help="PNG DPI (default: 250)")
-    ap.add_argument("--title", default="Layout computation time vs V (with trends)", help="plot title")
+    ap.add_argument(
+        "--title",
+        default="Layout computation time vs V (with trends)",
+        help="plot title",
+    )
     args = ap.parse_args()
 
     rows = read_rows(args.csv)
@@ -78,9 +96,14 @@ def main():
         a2_h = b2_h = c2_h = r2_h = float("nan")
 
     print("=== Least-squares fits ===")
-    print(f"Radial (linear):        t(V) = {a_r:.6e} * V + {b_r:.6e}    (R^2 = {r2_r:.4f})")
+    print(
+        f"Radial (linear):        t(V) = {a_r:.6e} * V + {b_r:.6e}    (R^2 = {r2_r:.4f})"
+    )
     if rows_h:
-        print(f"Hierarchical (quad):    t(V) = {a2_h:.6e} * V^2 + {b2_h:.6e} * V + {c2_h:.6e}    (R^2 = {r2_h:.4f})")
+        print(
+            f"Hierarchical (quad):    "
+            f"t(V) = {a2_h:.6e} * V^2 + {b2_h:.6e} * V + {c2_h:.6e}    (R^2 = {r2_h:.4f})"
+        )
     else:
         print("Hierarchical:  no data (hier_ok==1 never true)")
 
@@ -112,7 +135,15 @@ def main():
 
         # radial points
         yerr_r = np.array([r["radial_std_s"] for r in rows], dtype=float)
-        plt.errorbar(V, radial, yerr=yerr_r, marker="o", linestyle="none", capsize=3, label="radial (measured)")
+        plt.errorbar(
+            V,
+            radial,
+            yerr=yerr_r,
+            marker="o",
+            linestyle="none",
+            capsize=3,
+            label="radial (measured)",
+        )
 
         V_line = np.linspace(np.min(V), np.max(V), 400)
         plt.plot(V_line, a_r * V_line + b_r, label=f"radial linear fit (R²={r2_r:.3f})")
@@ -121,8 +152,20 @@ def main():
         if rows_h:
             hier_meas = np.array([r["hier_mean_s"] for r in rows_h], dtype=float)
             yerr_h = np.array([r["hier_std_s"] for r in rows_h], dtype=float)
-            plt.errorbar(V_h, hier_meas, yerr=yerr_h, marker="o", linestyle="none", capsize=3, label="hierarchical (measured)")
-            plt.plot(V_line, a2_h * V_line**2 + b2_h * V_line + c2_h, label=f"hierarchical quad fit (R²={r2_h:.3f})")
+            plt.errorbar(
+                V_h,
+                hier_meas,
+                yerr=yerr_h,
+                marker="o",
+                linestyle="none",
+                capsize=3,
+                label="hierarchical (measured)",
+            )
+            plt.plot(
+                V_line,
+                a2_h * V_line**2 + b2_h * V_line + c2_h,
+                label=f"hierarchical quad fit (R²={r2_h:.3f})",
+            )
 
         plt.xlabel("Number of vertices (V)")
         plt.ylabel("Time [s]")

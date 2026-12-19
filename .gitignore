@@ -217,6 +217,7 @@ data/
 # ==================
 
 *.png
+!docs/images/*.png
 
 # ==================
 # SYSTEM / GLOBAL
