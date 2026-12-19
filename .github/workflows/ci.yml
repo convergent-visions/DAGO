@@ -29,7 +29,7 @@ jobs:
 
       - name: Install Python test and lint dependencies
         run: |
-          uv venv --python ${{ matrix.python-version }}
+          uv venv --clear --python ${{ matrix.python-version }}
           uv pip install \
             -r app/cpp-backend/py_qap_solving_scripts/pyproject.toml \
             --group app/python-backend/pyproject.toml:test
