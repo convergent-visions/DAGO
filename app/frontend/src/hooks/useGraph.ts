@@ -458,10 +458,8 @@ export function useGraph({
       renderHoveredPointRing: false,
       enableDrag: true,
       enableZoom: true,
-      simulationLinkSpring: 0,
-      simulationRepulsion: 0,
-      simulationGravity: 0,
-      simulationDecay: 0,
+      enableSimulation: false,
+      rescalePositions: false,
 
       onClick: (index) => {
         if (index === null || index === undefined) {
