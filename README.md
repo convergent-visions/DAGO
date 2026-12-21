@@ -103,3 +103,6 @@ DAGO is developed by:
 - [Jakub Grześ](https://github.com/jgrzes)
 - [Jan Masternak](https://github.com/janmast1o)
 - [Tomasz Smyda](https://github.com/tsmyda)
+
+and supervised by:
+- [Paweł Szczerbiak](https://github.com/PawelSzczerbiak)
